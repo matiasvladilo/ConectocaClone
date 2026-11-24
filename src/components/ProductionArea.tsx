@@ -23,6 +23,7 @@ import { PaginationInfo, ProductionArea as ProductionAreaType, productionAreasAP
 import { toast } from 'sonner';
 import { formatCLP } from '../utils/format';
 import { parseDate } from '../utils/dateUtils';
+import { idPedidoCoincide } from '../utils/busquedaPedido';
 
 /**
  * Panel de despacho / producción (roles dispatch, production y admin).
@@ -181,7 +182,7 @@ export function ProductionArea({ orders, onBack, onUpdateOrderStatus, accessToke
       if (q) {
         const enProductos = order.products?.some((p) => p.name.toLowerCase().includes(q));
         const coincide =
-          order.id.toLowerCase().includes(q) ||
+          idPedidoCoincide(order.id, q) ||
           order.customerName.toLowerCase().includes(q) ||
           order.productName.toLowerCase().includes(q) ||
           !!enProductos ||

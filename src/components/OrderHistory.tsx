@@ -24,6 +24,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } f
 import { productsAPI, Product, categoriesAPI, Category } from '../utils/api';
 import { nombreCategoriaRaiz } from '../utils/categoryTree';
 import { canEditOrder } from '../utils/orderPermissions';
+import { idPedidoCoincide } from '../utils/busquedaPedido';
 
 interface OrderHistoryProps {
   orders: Order[];
@@ -190,7 +191,7 @@ export function OrderHistory({ orders, onBack, onViewOrder, userName, userRole, 
       filtered = filtered.filter(order =>
         order.productName.toLowerCase().includes(query) ||
         order.customerName.toLowerCase().includes(query) ||
-        order.id.toLowerCase().includes(query)
+        idPedidoCoincide(order.id, query)
       );
     }
 
