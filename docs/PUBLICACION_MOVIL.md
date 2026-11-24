@@ -43,11 +43,12 @@ en algún equipo se prefiere CocoaPods, cambiar `ios.packageManager` a
 `'Cocoapods'` en `capacitor.config.ts` y regenerar `ios/` con CocoaPods en el
 PATH.
 
-> **Obstáculo documentado (Android):** este entorno de desarrollo no tenía Java
-> ni Android SDK, así que `android/` se generó y se validó con `cap doctor`
-> ("Android looking great!"), pero **no se compiló un APK/AAB acá**. Los pasos de
-> §4 son los estándar de Capacitor/Gradle y se ejecutan en una máquina con
-> Android Studio instalado.
+> **Actualizado el 2026-11-24: Android SÍ compila en esta máquina.** La nota
+> anterior decía que faltaban Java y el Android SDK; ya no es cierto. Hay JDK 21
+> (Temurin), Android Studio con su propio JDK, el SDK en `~/Library/Android/sdk`
+> con la plataforma `android-35`, y `keytool`. Verificado con
+> `./gradlew assembleDebug` → **BUILD SUCCESSFUL en 19s**, APK de 10 MB
+> (`info.laoca.app`, 1.0.0, targetSdk 35), firmado con la llave de depuración.
 
 ---
 
