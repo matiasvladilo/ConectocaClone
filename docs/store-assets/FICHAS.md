@@ -4,6 +4,12 @@ Textos listos para pegar en App Store Connect y Google Play Console.
 Redactados el 2026-11-22. Revisalos antes de publicar: son una propuesta, no
 una decisión tomada.
 
+> **ETAPA 2 — en pausa.** El 2026-11-22 se decidió que la primera versión sea
+> de uso interno: iOS por TestFlight interno (que no pasa por revisión) y
+> Android con un APK firmado instalado a mano. Nada de este documento hace
+> falta para eso. Queda escrito y listo para cuando se retome la publicación
+> pública, así que retomarla es pegar y revisar, no empezar de cero.
+
 ## Criterio de redacción (leer antes de editar)
 
 El texto posiciona la app como **producto general para negocios con varios
@@ -231,9 +237,20 @@ públicos**.
 
 ## Pendientes antes de poder completar las fichas
 
-1. **Support URL para Apple** — es obligatoria y hoy no existe. Decidir entre
-   una página de contacto en el sitio o usar el correo.
+Actualizado el 2026-11-22, después de la decisión de distribuir interno primero.
+
+**Resuelto desde que se redactó esto:**
+- ~~Support URL~~ — creada (`public/soporte.html`). Falta solo desplegarla.
+- ~~Gráfico de funciones 1024×500~~ — hecho
+  (`docs/store-assets/feature-graphic-1024x500.png`).
+- ~~Íconos de ficha~~ — `icon-1024.png` e `icon-play-512.png` tenían una marca
+  de agua y un damero horneados; se reconstruyeron limpios.
+
+**Sigue pendiente:**
+1. **Desplegar `soporte.html`** — hasta que no esté en Netlify la URL da 404 y
+   Apple la rechaza.
 2. **Contraseña del revisor** — la tiene el dueño, no está en el repo.
-3. **Capturas** — ver la tarea #16: las actuales muestran nombres de locales y
-   montos de venta reales.
-4. **Gráfico de funciones 1024×500** para Play — tarea #9.
+3. **Capturas** — en pausa con el resto de la etapa pública. Las actuales
+   muestran nombres de locales y montos reales, lo cual deja de importar
+   mientras no haya listado público.
+4. **Cuenta de Google Play Console** — todavía no existe.
