@@ -138,7 +138,7 @@ export function InstallPWA() {
                 </div>
                 
                 <div className="space-y-4 text-sm text-foreground">
-                  <p>Para instalar CONECTOCA en tu iPhone o iPad:</p>
+                  <p>Para instalar La Oca en tu iPhone o iPad:</p>
                   
                   <ol className="space-y-3 list-decimal list-inside">
                     <li>
@@ -194,7 +194,7 @@ export function InstallPWA() {
                 
                 <div className="flex-1 min-w-0">
                   <h3 className="font-semibold mb-1">
-                    Instala CONECTOCA
+                    Instala La Oca
                   </h3>
                   <p className="text-sm text-blue-100 mb-3">
                     {isIOS 

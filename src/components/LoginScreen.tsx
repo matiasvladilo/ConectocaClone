@@ -445,10 +445,10 @@ export function LoginScreen({ onLogin }: LoginScreenProps) {
             <img src={logo} alt="La Oca" style={{ width: '78%', height: '78%', objectFit: 'contain' }} />
           </div>
           <h1 style={{ fontSize: 30, fontWeight: 700, color: '#0c3c84', margin: 0, letterSpacing: -0.5 }}>
-            {isCreatingAccount ? 'Crear cuenta' : 'Conectoca'}
+            {isCreatingAccount ? 'Crear cuenta' : 'La Oca'}
           </h1>
           <p style={{ fontSize: 17, color: IOS.secundario, margin: '4px 0 0' }}>
-            {isCreatingAccount ? 'Crea un negocio o únete a uno existente' : 'Pedidos de La Oca'}
+            {isCreatingAccount ? 'Crea un negocio o únete a uno existente' : 'Pedidos y stock'}
           </p>
         </div>
 

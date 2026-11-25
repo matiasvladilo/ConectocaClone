@@ -42,7 +42,7 @@ export function PWAHead() {
 
     const appleMobileWebAppTitle = document.createElement('meta');
     appleMobileWebAppTitle.name = 'apple-mobile-web-app-title';
-    appleMobileWebAppTitle.content = 'CONECTOCA';
+    appleMobileWebAppTitle.content = 'La Oca';
     appleMobileWebAppTitle.setAttribute('data-pwa-meta', 'true');
     head.appendChild(appleMobileWebAppTitle);
 
@@ -107,14 +107,14 @@ export function PWAHead() {
     // Description
     const description = document.createElement('meta');
     description.name = 'description';
-    description.content = 'CONECTOCA - Gestión de pedidos y producción';
+    description.content = 'La Oca - Pedidos, despacho y stock';
     description.setAttribute('data-pwa-meta', 'true');
     head.appendChild(description);
 
     // Application name
     const applicationName = document.createElement('meta');
     applicationName.name = 'application-name';
-    applicationName.content = 'CONECTOCA';
+    applicationName.content = 'La Oca';
     applicationName.setAttribute('data-pwa-meta', 'true');
     head.appendChild(applicationName);
 

@@ -30,7 +30,7 @@ export interface StandardDeliveryGuideProps {
 export function StandardDeliveryGuideContent({
   order,
   onClose,
-  businessName = "CONECTOCA",
+  businessName = "La Oca",
   businessAddress = "Av. Pedro de Valdivia 4260",
   businessPhone = "+56 9 XXXX XXXX",
   businessRut = "XX.XXX.XXX-X"

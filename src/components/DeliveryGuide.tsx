@@ -26,7 +26,7 @@ export function DeliveryGuide({
   order,
   open,
   onClose,
-  businessName = "CONECTOCA",
+  businessName = "La Oca",
   businessAddress = "Av. Pedro de Valdivia 4260",
   businessPhone = "+56 9 XXXX XXXX"
 }: DeliveryGuideProps) {
