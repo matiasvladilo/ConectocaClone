@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "info.laoca.app",
+      "sha256_cert_fingerprints": [
+        "6E:79:C1:56:D2:BB:D8:41:B8:B0:38:DF:8F:1B:25:DC:A8:89:5B:C8:01:DD:5B:85:3B:D9:83:63:E6:E2:40:4D"
+      ]
+    }
+  }
+]
