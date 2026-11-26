@@ -375,12 +375,13 @@ export function NewOrderForm({ onBack, onSubmit, accessToken, userRole }: NewOrd
       setCart([...cart, { ...product, quantity: agregable }]);
     }
 
+    // Solo se avisa cuando hay algo que el usuario NO esperaba (stock insuficiente).
+    // El agregado normal no lleva toast: armar un pedido son decenas de toques y
+    // antes aparecía un banner en cada uno, tapando la pantalla. La confirmación
+    // visual ya está en la tarjeta del producto, que muestra la cantidad en el
+    // contador azul, y en el total del carrito.
     if (recortada) {
       toast.warning(`Solo quedan ${product.stock} de ${product.name}: se agregaron ${agregable} al pedido`);
-    } else if (existingItem) {
-      toast.success(`${agregable} unidades agregadas al pedido`);
-    } else {
-      toast.success(`${product.name} agregado al pedido`);
     }
 
     setProductQuantities(prev => ({ ...prev, [product.id]: 0 }));
@@ -957,7 +958,11 @@ export function NewOrderForm({ onBack, onSubmit, accessToken, userRole }: NewOrd
                     onClick={() => { if (!isOutOfStock) handleAddToCart(product, 1); }}
                     style={{ position: 'relative', height: 120, background: '#F2F2F7', cursor: isOutOfStock ? 'default' : 'pointer', flexShrink: 0 }}
                   >
-                    <ImageWithFallback src={product.image} alt={product.name} className="w-full h-full object-cover" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                    {/* loading="lazy": el catálogo renderiza los ~500 productos de
+                        una sola vez y cada foto pesa ~400 KB, así que sin esto el
+                        teléfono se descarga el catálogo entero al abrir la pantalla.
+                        Con lazy solo baja las que entran en pantalla. */}
+                    <ImageWithFallback src={product.image} alt={product.name} loading="lazy" decoding="async" className="w-full h-full object-cover" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                     {isOutOfStock && (
                       <div style={{ position: 'absolute', inset: 0, background: 'rgba(255,255,255,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                         <span style={{ fontSize: 13, fontWeight: 600, color: '#fff', background: 'rgba(0,0,0,0.55)', padding: '4px 10px', borderRadius: 12 }}>
