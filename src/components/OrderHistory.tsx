@@ -21,7 +21,8 @@ import {
 import { PaginationControls } from './PaginationControls';
 import { EditOrderDialog } from './EditOrderDialog';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from './ui/dialog';
-import { productsAPI, Product, categoriesAPI, Category } from '../utils/api';
+import { productsAPI, Product, categoriesAPI, Category, ordersAPI } from '../utils/api';
+import { mapApiOrder } from '../utils/mapApiOrder';
 import { nombreCategoriaRaiz } from '../utils/categoryTree';
 import { canEditOrder } from '../utils/orderPermissions';
 import { idPedidoCoincide } from '../utils/busquedaPedido';
@@ -125,6 +126,70 @@ export function OrderHistory({ orders, onBack, onViewOrder, userName, userRole, 
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
   const [dateFilterType, setDateFilterType] = useState<DateFilterType>('createdAt');
+  const [filterCategory, setFilterCategory] = useState<string>('all');
+
+  // Historial completo. La app carga solo los 50 pedidos más recientes (los
+  // que necesita el inicio); con eso los filtros de fecha no encontraban nada
+  // más antiguo. Al entrar aquí se piden todas las páginas al servidor.
+  const [historialCompleto, setHistorialCompleto] = useState<Order[] | null>(null);
+  const [cargandoHistorial, setCargandoHistorial] = useState(true);
+  const [progresoHistorial, setProgresoHistorial] = useState<{ cargados: number; total: number } | null>(null);
+  const [recargarHistorial, setRecargarHistorial] = useState(0);
+
+  useEffect(() => {
+    let cancelado = false;
+    (async () => {
+      setCargandoHistorial(true);
+      try {
+        // Son miles de pedidos: se piden por páginas, varias a la vez, y la
+        // lista se va completando a medida que llegan (no se espera al final).
+        const POR_PAGINA = 500;
+        const EN_PARALELO = 4;
+        const paginas = new Map<number, Order[]>();
+        const publicar = (total: number) => {
+          if (cancelado) return;
+          const todos = Array.from(paginas.keys()).sort((x, y) => x - y)
+            .flatMap((n) => paginas.get(n)!);
+          setHistorialCompleto(todos);
+          setProgresoHistorial({ cargados: todos.length, total });
+        };
+
+        const primera = await ordersAPI.getAll(accessToken, 1, POR_PAGINA);
+        const total = primera.pagination?.total ?? primera.data.length;
+        const totalPaginas = primera.pagination?.totalPages ?? 1;
+        paginas.set(1, primera.data.map(mapApiOrder));
+        publicar(total);
+
+        const pendientes = Array.from({ length: Math.max(0, totalPaginas - 1) }, (_, i) => i + 2);
+        const trabajador = async () => {
+          while (!cancelado && pendientes.length > 0) {
+            const n = pendientes.shift()!;
+            const res = await ordersAPI.getAll(accessToken, n, POR_PAGINA);
+            paginas.set(n, res.data.map(mapApiOrder));
+            publicar(total);
+          }
+        };
+        await Promise.all(Array.from({ length: EN_PARALELO }, trabajador));
+      } catch (err) {
+        // Si falla, se sigue mostrando lo que ya se tenga (como mínimo, los
+        // pedidos recientes que trae la app).
+        console.error('Error cargando el historial completo de pedidos:', err);
+      } finally {
+        if (!cancelado) setCargandoHistorial(false);
+      }
+    })();
+    return () => { cancelado = true; };
+  }, [accessToken, recargarHistorial]);
+
+  // Los pedidos que trae la app (props) se refrescan por polling: para esos ids
+  // mandan sobre la copia del historial, y los nuevos que lleguen se suman.
+  const allOrders = useMemo(() => {
+    if (!historialCompleto) return orders;
+    const porId = new Map<string, Order>();
+    for (const o of historialCompleto) porId.set(o.id, o);
+    for (const o of orders) porId.set(o.id, o);
+    return Array.from(porId.values());
+  }, [orders, historialCompleto]);
 
   // Catálogo (productos + categorías) para dos usos: la etiqueta de categoría
   // en cada tarjeta de pedido, y el desglose del Total por categoría del modal.
@@ -177,13 +242,26 @@ export function OrderHistory({ orders, onBack, onViewOrder, userName, userRole, 
     return resultado;
   };
 
+  // Categorías raíz que existen en el catálogo, para el filtro.
+  const categoriasDisponibles = useMemo(
+    () => Array.from(new Set(categoriaPorProducto.values())).sort((a, b) => a.localeCompare(b, 'es')),
+    [categoriaPorProducto],
+  );
+
   const itemsPerPage = 10;
 
-  // Búsqueda + fechas, SIN el filtro de estado. Los conteos de las píldoras de
-  // estado salen de acá: si salieran de la lista ya filtrada por estado, al
-  // elegir "Despachados" todas las demás píldoras pasarían a mostrar 0.
+  // Búsqueda + fechas + categoría, SIN el filtro de estado. Los conteos de las
+  // píldoras de estado salen de acá: si salieran de la lista ya filtrada por
+  // estado, al elegir "Despachados" todas las demás píldoras pasarían a mostrar 0.
+  // Se parte de allOrders (el historial completo que se pide al servidor), no
+  // del prop `orders`, que solo trae los 50 pedidos recientes del inicio.
   const baseOrders = useMemo(() => {
-    let filtered = [...orders];
+    let filtered = [...allOrders];
+
+    // Por categoría: el pedido entra si tiene al menos un producto de ella.
+    if (filterCategory !== 'all') {
+      filtered = filtered.filter(order => categoriasDePedido(order).includes(filterCategory));
+    }
 
     // Filter by search query
     if (searchQuery) {
@@ -228,7 +306,7 @@ export function OrderHistory({ orders, onBack, onViewOrder, userName, userRole, 
     }
 
     return filtered;
-  }, [orders, searchQuery, dateFrom, dateTo, dateFilterType]);
+  }, [allOrders, filterCategory, categoriaPorProducto, searchQuery, dateFrom, dateTo, dateFilterType]);
 
   // Lo que se lista: la base + filtro de estado, ordenado.
   const filteredOrders = useMemo(() => {
@@ -306,6 +384,7 @@ export function OrderHistory({ orders, onBack, onViewOrder, userName, userRole, 
   const clearFilters = () => {
     setSearchQuery('');
     setFilterStatus('all');
+    setFilterCategory('all');
     setDateFrom('');
     setDateTo('');
     setSortBy('date-desc');
@@ -313,9 +392,10 @@ export function OrderHistory({ orders, onBack, onViewOrder, userName, userRole, 
     setCurrentPage(1);
   };
 
-  const hasActiveFilters = searchQuery || filterStatus !== 'all' || dateFrom || dateTo || sortBy !== 'date-desc';
+  const hasActiveFilters = searchQuery || filterStatus !== 'all' || filterCategory !== 'all' || dateFrom || dateTo || sortBy !== 'date-desc';
 
-  const filtrosAvanzadosActivos = (dateFrom ? 1 : 0) + (dateTo ? 1 : 0) + (sortBy !== 'date-desc' ? 1 : 0);
+  const filtrosAvanzadosActivos =
+    (dateFrom ? 1 : 0) + (dateTo ? 1 : 0) + (sortBy !== 'date-desc' ? 1 : 0) + (filterCategory !== 'all' ? 1 : 0);
 
   const elegirEstado = (estado: FilterStatus) => {
     setFilterStatus(estado);
@@ -559,6 +639,15 @@ export function OrderHistory({ orders, onBack, onViewOrder, userName, userRole, 
                   />
                 </div>
                 <div style={{ height: 0.5, background: IOS.separador, marginLeft: 16 }} />
+                {/* Categoría: el pedido entra si tiene al menos un producto de ella */}
+                <FilaSelect
+                  etiqueta="Categoría"
+                  valor={filterCategory}
+                  opciones={categoriasDisponibles}
+                  textoVacio="Todas"
+                  onCambio={(v) => { setFilterCategory(v); setCurrentPage(1); }}
+                />
+                <div style={{ height: 0.5, background: IOS.separador, marginLeft: 16 }} />
                 {/* Tipo de fecha */}
                 <div style={{ padding: '10px 16px' }}>
                   <p style={{ fontSize: 13, color: IOS.secundario, marginBottom: 6 }}>Filtrar por fecha de</p>
@@ -580,9 +669,11 @@ export function OrderHistory({ orders, onBack, onViewOrder, userName, userRole, 
         {/* Encabezado de sección */}
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', margin: '20px 16px 6px' }}>
           <p style={{ fontSize: 13, color: IOS.secundario, textTransform: 'uppercase', letterSpacing: 0.2 }}>
-            {filteredOrders.length > paginatedOrders.length
-              ? `${(currentPage - 1) * itemsPerPage + 1}–${(currentPage - 1) * itemsPerPage + paginatedOrders.length} de ${filteredOrders.length} pedidos`
-              : `${filteredOrders.length} ${filteredOrders.length === 1 ? 'pedido' : 'pedidos'}`}
+            {cargandoHistorial
+              ? `Cargando historial${progresoHistorial ? ` (${progresoHistorial.cargados} de ${progresoHistorial.total})` : ''}…`
+              : filteredOrders.length > paginatedOrders.length
+                ? `${(currentPage - 1) * itemsPerPage + 1}–${(currentPage - 1) * itemsPerPage + paginatedOrders.length} de ${filteredOrders.length} pedidos`
+                : `${filteredOrders.length} ${filteredOrders.length === 1 ? 'pedido' : 'pedidos'}`}
           </p>
           {hasActiveFilters && (
             <button
@@ -725,6 +816,7 @@ export function OrderHistory({ orders, onBack, onViewOrder, userName, userRole, 
             userRole={userRole}
             onOrderUpdated={() => {
               onRefresh();
+              setRecargarHistorial((n) => n + 1);
               setEditingOrder(null);
             }}
           />
@@ -836,6 +928,50 @@ function FilaFecha({ etiqueta, valor, onCambio }: { etiqueta: string; valor: str
         onChange={(e) => onCambio(e.target.value)}
         style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', opacity: 0, cursor: 'pointer', zIndex: 1 }}
       />
+    </div>
+  );
+}
+
+/**
+ * Fila de selección estilo iOS: igual que FilaFecha, con el <select> nativo
+ * invisible encima para que en el teléfono abra el selector del sistema.
+ */
+function FilaSelect({
+  etiqueta,
+  valor,
+  opciones,
+  textoVacio,
+  onCambio,
+}: {
+  etiqueta: string;
+  valor: string;
+  opciones: string[];
+  textoVacio: string;
+  onCambio: (v: string) => void;
+}) {
+  return (
+    <div style={{ position: 'relative', display: 'flex', alignItems: 'center', minHeight: 44, padding: '0 16px' }}>
+      <span style={{ fontSize: 16, color: IOS.texto }}>{etiqueta}</span>
+      <span
+        style={{
+          marginLeft: 'auto', fontSize: 15, padding: '5px 10px', borderRadius: 7, maxWidth: '60%',
+          overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+          background: IOS.relleno, color: valor !== 'all' ? IOS.azul : IOS.secundario,
+        }}
+      >
+        {valor !== 'all' ? valor : textoVacio}
+      </span>
+      <select
+        aria-label={etiqueta}
+        value={valor}
+        onChange={(e) => onCambio(e.target.value)}
+        style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', opacity: 0, cursor: 'pointer', zIndex: 1 }}
+      >
+        <option value="all">{textoVacio}</option>
+        {opciones.map((opcion) => (
+          <option key={opcion} value={opcion}>{opcion}</option>
+        ))}
+      </select>
     </div>
   );
 }
