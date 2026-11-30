@@ -89,6 +89,9 @@ export function EditOrderDialog({
     // catálogo, y puede quedar lejos del cobro real si la cantidad editada
     // cruza dos lotes de costo distinto.
     const [lotPreviews, setLotPreviews] = useState<Record<string, { quantity: number; precioUnitario: number; total: number }>>({});
+    // Evita que el primer render (antes de que initializeForm corra) muestre
+    // "Sin productos" para un pedido que en realidad sí tiene productos.
+    const [isInitialized, setIsInitialized] = useState(false);
 
     // Initialize form when order changes or dialog opens
     useEffect(() => {
@@ -97,6 +100,8 @@ export function EditOrderDialog({
             loadProducts();
             loadCategories();
             setLotPreviews({});
+        } else {
+            setIsInitialized(false);
         }
     }, [isOpen, order]);
 
@@ -168,6 +173,7 @@ export function EditOrderDialog({
         // Normalize deadline to YYYY-MM-DD for the date input
         const dl = order.deadline ? order.deadline.split('T')[0] : '';
         setDeadline(dl);
+        setIsInitialized(true);
     };
 
     const handleQuantityChange = (productId: string, delta: number) => {
@@ -320,7 +326,7 @@ export function EditOrderDialog({
                         </Label>
                         <div className="flex gap-2">
                             <div className="relative flex-1">
-                                <Search className="absolute left-2.5 top-2.5 h-4 w-4" style={{ color: IOS.secundario }} />
+                                <Search className="absolute h-4 w-4" style={{ color: IOS.secundario, left: 10, top: 10 }} />
                                 <Select
                                     value={selectedProductToAdd}
                                     onValueChange={setSelectedProductToAdd}
@@ -379,7 +385,7 @@ export function EditOrderDialog({
 
                     {/* Order Items List */}
                     <div style={{ background: IOS.tarjeta, borderRadius: 14, overflow: 'hidden' }}>
-                        {orderItems.length === 0 ? (
+                        {!isInitialized ? null : orderItems.length === 0 ? (
                             <div style={{ padding: '32px 16px', textAlign: 'center' }}>
                                 <AlertCircle style={{ width: 28, height: 28, color: IOS.secundario, margin: '0 auto 8px' }} />
                                 <p style={{ fontSize: 16, fontWeight: 600, color: IOS.texto }}>Sin productos</p>
@@ -468,7 +474,7 @@ export function EditOrderDialog({
                                             </button>
                                         </div>
 
-                                        <div style={{ width: 90, textAlign: 'right', fontSize: 15, fontWeight: 600, color: IOS.texto, flexShrink: 0 }}>
+                                        <div style={{ minWidth: 90, whiteSpace: 'nowrap', textAlign: 'right', fontSize: 15, fontWeight: 600, color: IOS.texto, flexShrink: 0 }}>
                                             {formatCLP(getItemTotal(item))}
                                         </div>
 

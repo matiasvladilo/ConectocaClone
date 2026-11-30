@@ -1304,6 +1304,7 @@ export default function App() {
       setPendingComplaintId(null);
       setPendingComplaintsCount(undefined);
       setIsProfileVerified(false);
+      setSegmentoInicio('hoy');
       hasLoadedInitialOrders.current = false; // Reset notification flag
       initialOrderIds.current.clear(); // Clear initial order IDs
       setCurrentScreen("login");
@@ -1741,7 +1742,22 @@ export default function App() {
           isLoading={isPaginationLoading || isInitialOrdersLoading}
           segmento={segmentoInicio}
           onSegmentoChange={setSegmentoInicio}
-          onImprimirTermico={(order) => setColaImpresion((cola) => [...cola, order])}
+          onImprimirTermico={(order) => {
+            let yaEstaba = false;
+            setColaImpresion((cola) => {
+              const yaEnCola = new Set(cola.map((o) => o.id));
+              if (yaEnCola.has(order.id)) {
+                yaEstaba = true;
+                return cola;
+              }
+              return [...cola, order];
+            });
+            if (yaEstaba) {
+              toast.info("Esa guía ya está en la cola");
+            } else {
+              toast.success("Guía enviada a imprimir");
+            }
+          }}
         />
       )}
 
