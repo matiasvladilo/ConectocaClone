@@ -1,9 +1,9 @@
-# Impresión térmica directa, edición revestida y segmento que se pierde
+# Impresión térmica, edición revestida, segmento que se pierde y tarjetas más limpias
 
 Fecha: 2026-11-30
 Rama: `feat/impresion-termica-y-edicion`
 
-Tres cambios independientes sobre la interfaz nueva recién publicada. Se pueden
+Cuatro cambios independientes sobre la interfaz nueva recién publicada. Se pueden
 implementar y revisar por separado; no comparten código.
 
 ---
@@ -146,6 +146,38 @@ Es el mismo patrón que ya usa la paginación de la pantalla, cuyo estado
 Cubre volver desde cualquier pantalla, no solo desde el detalle del pedido. El
 segmento se mantiene durante toda la sesión y se reinicia al recargar, que es el
 comportamiento esperable.
+
+---
+
+## 4. Sacar las unidades de las tarjetas de pedido
+
+### Problema
+
+La tarjeta muestra `94 unid.` junto a la hora y el local. Es ruido: el dato que
+importa al mirar la lista es de quién es el pedido y en qué estado está, no
+cuántas unidades suma.
+
+### Solución
+
+Quitar el dato en las dos pantallas donde aparece en una tarjeta de lista:
+
+- **`HomeScreen.tsx:601`** — el bloque con ícono `Package` y
+  `{formatearCantidad(order.quantity)} unid.` dentro de la fila de metadatos.
+  La fila queda con hora y local.
+- **`OrderHistory.tsx:782`** — el `· N unid.` que acompaña al total. La fila
+  queda con el total en pesos y el botón de editar.
+
+No se tocan `NewOrderForm` (unidades en el carrito, mientras se arma el pedido)
+ni `Analytics` (unidades vendidas por producto, que es el punto del informe).
+
+### Lo que arrastra
+
+| Cabo | Qué se hace |
+|---|---|
+| `formatearCantidad` (`HomeScreen.tsx:80`) queda sin usar | Se borra. Si se deja, `tsc` lo marca `TS6133` y el typecheck sube de 88 errores, justo después de haberlo bajado. |
+| Ícono `Package` en `HomeScreen` | **Se queda**: también lo usa el estado vacío («No tienes pedidos aún»). |
+| Comentario de `HomeScreen.tsx:592-596` | Explica la fila de metadatos y cita el bug de decimales (`"2.5000000001 unid."`), que deja de existir. Se recorta a lo que siga siendo cierto. |
+| `OrderHistory.tsx:782` | Usa `Intl.NumberFormat` en línea, sin helper: no deja nada huérfano. |
 
 ---
 
