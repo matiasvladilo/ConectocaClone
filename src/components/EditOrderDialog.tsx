@@ -379,7 +379,15 @@ export function EditOrderDialog({
 
                     {/* Order Items List */}
                     <div style={{ background: IOS.tarjeta, borderRadius: 14, overflow: 'hidden' }}>
-                        {orderItems.map((item, index) => {
+                        {orderItems.length === 0 ? (
+                            <div style={{ padding: '32px 16px', textAlign: 'center' }}>
+                                <AlertCircle style={{ width: 28, height: 28, color: IOS.secundario, margin: '0 auto 8px' }} />
+                                <p style={{ fontSize: 16, fontWeight: 600, color: IOS.texto }}>Sin productos</p>
+                                <p style={{ fontSize: 14, color: IOS.secundario, marginTop: 4 }}>
+                                    Agregá al menos uno para poder guardar los cambios.
+                                </p>
+                            </div>
+                        ) : orderItems.map((item, index) => {
                             const productDef = products.find(p => p.id === item.productId);
                             const allowDecimal = (productDef as any)?.allowDecimal === true;
                             const step = allowDecimal ? 0.5 : 1;
