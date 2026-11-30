@@ -550,7 +550,14 @@ export function HomeScreen({ user, orders, onViewOrder, onNewOrder, onViewProfil
                               orderId={order.id}
                               status={order.status}
                               userRole={user.role}
-                              onTap={() => handleViewOrder(order)}
+                              onTap={(event) => {
+                                // El botón de imprimir vive dentro de la tarjeta, y la tarjeta se abre con
+                                // el gesto onTap de motion (pointerdown/pointerup), no con un click que
+                                // burbujea: stopPropagation() en el botón llega tarde y no alcanza.
+                                const destino = event.target as HTMLElement | null;
+                                if (destino?.closest('.boton-imprimir-termico')) return;
+                                handleViewOrder(order);
+                              }}
                               onCambiarEstado={cambiarEstadoPedido}
                             >
                             <Card
