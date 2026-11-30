@@ -779,7 +779,6 @@ export function OrderHistory({ orders, onBack, onViewOrder, userName, userRole, 
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 'auto' }}>
                     <span style={{ fontSize: 17, fontWeight: 700, color: IOS.texto }}>{formatCLP(order.total || 0)}</span>
-                    <span style={{ fontSize: 13, color: IOS.secundario }}>· {new Intl.NumberFormat('es-CL', { maximumFractionDigits: 2 }).format(order.quantity || 0)} unid.</span>
                     <span style={{ marginLeft: 'auto' }}>{renderEditar(order, false)}</span>
                   </div>
                 </div>

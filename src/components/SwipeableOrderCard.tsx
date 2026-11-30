@@ -19,7 +19,7 @@ interface SwipeableOrderCardProps {
    * Opcional: en pantallas cuya tarjeta ya tiene botones de acción (despacho,
    * producción) no se pasa, para que tocar un botón no abra además el detalle.
    */
-  onTap?: () => void;
+  onTap?: (event: PointerEvent | MouseEvent | TouchEvent) => void;
   /**
    * Confirmó un cambio de estado deslizando. El padre hace la llamada a la API,
    * el toast y el "deshacer" (necesita `previo` para volver atrás).
@@ -123,7 +123,7 @@ export function SwipeableOrderCard({
         onDragEnd={alSoltar}
         // onTap solo se dispara en un toque real; si hubo arrastre, no. El guard
         // extra evita el caso de un micro-drag que suelta justo sobre el toque.
-        onTap={() => { if (!arrastrando && onTap) onTap(); }}
+        onTap={(event) => { if (!arrastrando && onTap) onTap(event); }}
       >
         {children}
       </motion.div>

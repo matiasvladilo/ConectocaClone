@@ -170,3 +170,6 @@ android/app/src/main/assets/public/
 
 # Material de trabajo local (PDFs de referencia, previews)
 tmp/
+
+# macOS
+.DS_Store

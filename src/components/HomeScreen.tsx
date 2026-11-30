@@ -2,7 +2,7 @@ import React from 'react';
 import { User, Order } from '../App';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from './ui/card';
 import { Badge } from './ui/badge';
-import { Package, Plus, Menu, Bell, Clock, CheckCircle2, Truck, TrendingUp, ChevronRight, MessageSquare, BarChart3, X, Store } from 'lucide-react';
+import { Package, Plus, Menu, Bell, Clock, CheckCircle2, Truck, TrendingUp, ChevronRight, MessageSquare, BarChart3, X, Store, Printer } from 'lucide-react';
 import { PaginationControls } from './PaginationControls';
 import { PaginationInfo, productsAPI, categoriesAPI, Product, Category } from '../utils/api';
 import { nombreCategoriaRaiz } from '../utils/categoryTree';
@@ -11,6 +11,9 @@ import { motion } from 'motion/react';
 import { SwipeableOrderCard } from './SwipeableOrderCard';
 import { type FlowStep } from '../utils/orderStatusFlow';
 import { aplicarCambioEstado } from '../utils/cambioEstadoDeslizando';
+
+/** Segmentos de "Mis Pedidos". Vive acá porque lo usan App y esta pantalla. */
+export type SegmentoInicio = 'hoy' | 'proximos' | 'anteriores';
 
 interface HomeScreenProps {
   user: User;
@@ -32,6 +35,14 @@ interface HomeScreenProps {
   onPageChange?: (page: number) => void;
   isLoading?: boolean;
   accessToken: string;
+  // El segmento visible vive en App, no acá: esta pantalla se desmonta al
+  // abrir un pedido (App.tsx renderiza por condición), y con el estado local
+  // se perdía la selección y el pedido "desaparecía" al volver.
+  segmento: SegmentoInicio;
+  onSegmentoChange: (s: SegmentoInicio) => void;
+  /** Manda la guía térmica del pedido a la cola de impresión. Si no se pasa,
+      el botón no se muestra. */
+  onImprimirTermico?: (order: Order) => void;
 }
 
 const statusConfig: Record<string, { label: string; color: string; bgColor: string; icon: any }> = {
@@ -75,16 +86,7 @@ const statusConfig: Record<string, { label: string; color: string; bgColor: stri
 
 const SCROLL_KEY = 'ordersScrollPosition';
 
-// Cantidad total del pedido: hasta 2 decimales y con coma ("2,5"), para que
-// los productos que se piden en decimales no muestren errores de redondeo.
-const formatearCantidad = (n: number) =>
-  new Intl.NumberFormat('es-CL', { maximumFractionDigits: 2 }).format(n || 0);
-
-export function HomeScreen({ user, orders, onViewOrder, onNewOrder, onViewProfile, onOpenNotifications, unreadNotifications, onViewHistory, onGoToProduction, onGoToBakeryKDS, onGoToDashboard, onManageProducts, onUpdateOrderStatus, pagination, onPageChange, isLoading = false, accessToken }: HomeScreenProps) {
-  // Control segmentado de la lista de pedidos (estilo iOS). Reemplaza al
-  // botón "Mostrar/Ocultar Futuros", que mezclaba los pedidos de días
-  // siguientes arriba de los de hoy.
-  const [segmento, setSegmento] = React.useState<'hoy' | 'proximos' | 'anteriores'>('hoy');
+export function HomeScreen({ user, orders, onViewOrder, onNewOrder, onViewProfile, onOpenNotifications, unreadNotifications, onViewHistory, onGoToProduction, onGoToBakeryKDS, onGoToDashboard, onManageProducts, onUpdateOrderStatus, pagination, onPageChange, isLoading = false, accessToken, segmento, onSegmentoChange, onImprimirTermico }: HomeScreenProps) {
 
   // Catálogo para poder mostrar la categoría de cada pedido en su tarjeta
   // (pedido de un trabajador: cuesta encontrar el pedido correcto a simple
@@ -178,8 +180,8 @@ export function HomeScreen({ user, orders, onViewOrder, onNewOrder, onViewProfil
 
   // Hoy y Próximos salen de la página 1 (la API ordena por fecha de creación,
   // así que lo reciente está ahí); la paginación solo tiene sentido en Anteriores.
-  const cambiarSegmento = (nuevo: 'hoy' | 'proximos' | 'anteriores') => {
-    setSegmento(nuevo);
+  const cambiarSegmento = (nuevo: SegmentoInicio) => {
+    onSegmentoChange(nuevo);
     if (nuevo !== 'anteriores' && pagination && pagination.page !== 1 && onPageChange) {
       onPageChange(1);
     }
@@ -299,8 +301,16 @@ export function HomeScreen({ user, orders, onViewOrder, onNewOrder, onViewProfil
       </div>
 
       {/* En escritorio (>=1024px) el inicio se ensancha. El CSS de Tailwind está
-          precompilado y casi no trae variantes lg:, por eso va con media query. */}
+          precompilado y casi no trae variantes lg:, por eso va con media query.
+
+          El botón de imprimir usa un umbral más bajo (768px) a propósito: con
+          1024px no aparecía en una ventana de PC a medio ancho, que es como se
+          trabaja de hecho. 768px lo cubre y sigue dejándolo fuera del teléfono. */}
       <style>{`
+        .boton-imprimir-termico { display: none; }
+        @media (min-width: 768px) {
+          .boton-imprimir-termico { display: inline-flex; }
+        }
         @media (min-width: 1024px) {
           .home-contenedor { max-width: 64rem; }
           .home-segmentos { max-width: 420px; }
@@ -546,7 +556,14 @@ export function HomeScreen({ user, orders, onViewOrder, onNewOrder, onViewProfil
                               orderId={order.id}
                               status={order.status}
                               userRole={user.role}
-                              onTap={() => handleViewOrder(order)}
+                              onTap={(event) => {
+                                // El botón de imprimir vive dentro de la tarjeta, y la tarjeta se abre con
+                                // el gesto onTap de motion (pointerdown/pointerup), no con un click que
+                                // burbujea: stopPropagation() en el botón llega tarde y no alcanza.
+                                const destino = event.target as HTMLElement | null;
+                                if (destino?.closest('.boton-imprimir-termico')) return;
+                                handleViewOrder(order);
+                              }}
                               onCambiarEstado={cambiarEstadoPedido}
                             >
                             <Card
@@ -588,18 +605,30 @@ export function HomeScreen({ user, orders, onViewOrder, onNewOrder, onViewProfil
                                     <StatusIcon className="w-3.5 h-3.5" />
                                     {config.label}
                                   </Badge>
+                                  {onImprimirTermico && (isAdmin || user.role === 'dispatch') && (
+                                    <button
+                                      type="button"
+                                      className="boton-imprimir-termico flex-shrink-0 items-center justify-center rounded-md"
+                                      style={{ width: 28, height: 28, border: 'none', background: 'rgba(118,118,128,0.12)', cursor: 'pointer' }}
+                                      title="Imprimir guía térmica"
+                                      aria-label="Imprimir guía térmica"
+                                      onClick={(e) => {
+                                        // La tarjeta entera abre el detalle: sin esto,
+                                        // imprimir también navegaría.
+                                        e.stopPropagation();
+                                        onImprimirTermico(order);
+                                      }}
+                                    >
+                                      <Printer className="w-3.5 h-3.5" style={{ color: '#007AFF' }} />
+                                    </button>
+                                  )}
                                 </div>
                                 {/* Metadatos en dos líneas fijas en vez de una fila que se
                                     partía en cualquier lado: con varias categorías el badge
                                     ocupaba un renglón entero y los "•" quedaban colgando al
-                                    final de línea; las cantidades decimales salían como
-                                    "2.5000000001 unid.". */}
+                                    final de línea. */}
                                 <CardDescription className="text-xs mt-1.5">
                                   <span className="flex items-center min-w-0" style={{ gap: 12, whiteSpace: 'nowrap' }}>
-                                    <span className="flex items-center gap-1" style={{ flexShrink: 0 }}>
-                                      <Package className="w-3.5 h-3.5" />
-                                      {formatearCantidad(order.quantity)} unid.
-                                    </span>
                                     <span className="flex items-center gap-1" style={{ flexShrink: 0 }}>
                                       <Clock className="w-3.5 h-3.5" />
                                       {(() => {
