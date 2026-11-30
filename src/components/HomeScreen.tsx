@@ -12,6 +12,9 @@ import { SwipeableOrderCard } from './SwipeableOrderCard';
 import { type FlowStep } from '../utils/orderStatusFlow';
 import { aplicarCambioEstado } from '../utils/cambioEstadoDeslizando';
 
+/** Segmentos de "Mis Pedidos". Vive acá porque lo usan App y esta pantalla. */
+export type SegmentoInicio = 'hoy' | 'proximos' | 'anteriores';
+
 interface HomeScreenProps {
   user: User;
   orders: Order[];
@@ -32,6 +35,11 @@ interface HomeScreenProps {
   onPageChange?: (page: number) => void;
   isLoading?: boolean;
   accessToken: string;
+  // El segmento visible vive en App, no acá: esta pantalla se desmonta al
+  // abrir un pedido (App.tsx renderiza por condición), y con el estado local
+  // se perdía la selección y el pedido "desaparecía" al volver.
+  segmento: SegmentoInicio;
+  onSegmentoChange: (s: SegmentoInicio) => void;
 }
 
 const statusConfig: Record<string, { label: string; color: string; bgColor: string; icon: any }> = {
@@ -80,11 +88,7 @@ const SCROLL_KEY = 'ordersScrollPosition';
 const formatearCantidad = (n: number) =>
   new Intl.NumberFormat('es-CL', { maximumFractionDigits: 2 }).format(n || 0);
 
-export function HomeScreen({ user, orders, onViewOrder, onNewOrder, onViewProfile, onOpenNotifications, unreadNotifications, onViewHistory, onGoToProduction, onGoToBakeryKDS, onGoToDashboard, onManageProducts, onUpdateOrderStatus, pagination, onPageChange, isLoading = false, accessToken }: HomeScreenProps) {
-  // Control segmentado de la lista de pedidos (estilo iOS). Reemplaza al
-  // botón "Mostrar/Ocultar Futuros", que mezclaba los pedidos de días
-  // siguientes arriba de los de hoy.
-  const [segmento, setSegmento] = React.useState<'hoy' | 'proximos' | 'anteriores'>('hoy');
+export function HomeScreen({ user, orders, onViewOrder, onNewOrder, onViewProfile, onOpenNotifications, unreadNotifications, onViewHistory, onGoToProduction, onGoToBakeryKDS, onGoToDashboard, onManageProducts, onUpdateOrderStatus, pagination, onPageChange, isLoading = false, accessToken, segmento, onSegmentoChange }: HomeScreenProps) {
 
   // Catálogo para poder mostrar la categoría de cada pedido en su tarjeta
   // (pedido de un trabajador: cuesta encontrar el pedido correcto a simple
@@ -178,8 +182,8 @@ export function HomeScreen({ user, orders, onViewOrder, onNewOrder, onViewProfil
 
   // Hoy y Próximos salen de la página 1 (la API ordena por fecha de creación,
   // así que lo reciente está ahí); la paginación solo tiene sentido en Anteriores.
-  const cambiarSegmento = (nuevo: 'hoy' | 'proximos' | 'anteriores') => {
-    setSegmento(nuevo);
+  const cambiarSegmento = (nuevo: SegmentoInicio) => {
+    onSegmentoChange(nuevo);
     if (nuevo !== 'anteriores' && pagination && pagination.page !== 1 && onPageChange) {
       onPageChange(1);
     }

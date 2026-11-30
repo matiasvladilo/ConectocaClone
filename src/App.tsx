@@ -1,7 +1,7 @@
 import { useState, useEffect, useLayoutEffect, useRef, useMemo } from "react";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { LoginScreen } from "./components/LoginScreen";
-import { HomeScreen } from "./components/HomeScreen";
+import { HomeScreen, type SegmentoInicio } from "./components/HomeScreen";
 import { OrderDetail } from "./components/OrderDetail";
 import { ProductionArea } from "./components/ProductionArea";
 import { BakeryKDS } from "./components/BakeryKDS";
@@ -256,6 +256,11 @@ export default function App() {
   // Pedidos esperando salir por la impresora (Mi cuenta → Impresión).
   // Se imprimen de a uno; ver components/ImpresionAutomatica.tsx.
   const [colaImpresion, setColaImpresion] = useState<Order[]>([]);
+
+  // Segmento visible de "Mis Pedidos". Vive acá y no en HomeScreen porque esa
+  // pantalla se desmonta al abrir un pedido: con estado local, al volver
+  // aparecía en "Hoy" y un pedido de "Próximos" parecía haberse perdido.
+  const [segmentoInicio, setSegmentoInicio] = useState<SegmentoInicio>('hoy');
 
   // Use ref instead of state to avoid closure issues with setInterval
   const hasLoadedInitialOrders = useRef(false);
@@ -1734,6 +1739,8 @@ export default function App() {
           pagination={ordersPagination}
           onPageChange={handlePageChange}
           isLoading={isPaginationLoading || isInitialOrdersLoading}
+          segmento={segmentoInicio}
+          onSegmentoChange={setSegmentoInicio}
         />
       )}
 
