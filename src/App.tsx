@@ -1741,6 +1741,7 @@ export default function App() {
           isLoading={isPaginationLoading || isInitialOrdersLoading}
           segmento={segmentoInicio}
           onSegmentoChange={setSegmentoInicio}
+          onImprimirTermico={(order) => setColaImpresion((cola) => [...cola, order])}
         />
       )}
 

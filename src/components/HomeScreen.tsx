@@ -2,7 +2,7 @@ import React from 'react';
 import { User, Order } from '../App';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from './ui/card';
 import { Badge } from './ui/badge';
-import { Package, Plus, Menu, Bell, Clock, CheckCircle2, Truck, TrendingUp, ChevronRight, MessageSquare, BarChart3, X, Store } from 'lucide-react';
+import { Package, Plus, Menu, Bell, Clock, CheckCircle2, Truck, TrendingUp, ChevronRight, MessageSquare, BarChart3, X, Store, Printer } from 'lucide-react';
 import { PaginationControls } from './PaginationControls';
 import { PaginationInfo, productsAPI, categoriesAPI, Product, Category } from '../utils/api';
 import { nombreCategoriaRaiz } from '../utils/categoryTree';
@@ -40,6 +40,9 @@ interface HomeScreenProps {
   // se perdía la selección y el pedido "desaparecía" al volver.
   segmento: SegmentoInicio;
   onSegmentoChange: (s: SegmentoInicio) => void;
+  /** Manda la guía térmica del pedido a la cola de impresión. Si no se pasa,
+      el botón no se muestra. */
+  onImprimirTermico?: (order: Order) => void;
 }
 
 const statusConfig: Record<string, { label: string; color: string; bgColor: string; icon: any }> = {
@@ -83,7 +86,7 @@ const statusConfig: Record<string, { label: string; color: string; bgColor: stri
 
 const SCROLL_KEY = 'ordersScrollPosition';
 
-export function HomeScreen({ user, orders, onViewOrder, onNewOrder, onViewProfile, onOpenNotifications, unreadNotifications, onViewHistory, onGoToProduction, onGoToBakeryKDS, onGoToDashboard, onManageProducts, onUpdateOrderStatus, pagination, onPageChange, isLoading = false, accessToken, segmento, onSegmentoChange }: HomeScreenProps) {
+export function HomeScreen({ user, orders, onViewOrder, onNewOrder, onViewProfile, onOpenNotifications, unreadNotifications, onViewHistory, onGoToProduction, onGoToBakeryKDS, onGoToDashboard, onManageProducts, onUpdateOrderStatus, pagination, onPageChange, isLoading = false, accessToken, segmento, onSegmentoChange, onImprimirTermico }: HomeScreenProps) {
 
   // Catálogo para poder mostrar la categoría de cada pedido en su tarjeta
   // (pedido de un trabajador: cuesta encontrar el pedido correcto a simple
@@ -300,9 +303,11 @@ export function HomeScreen({ user, orders, onViewOrder, onNewOrder, onViewProfil
       {/* En escritorio (>=1024px) el inicio se ensancha. El CSS de Tailwind está
           precompilado y casi no trae variantes lg:, por eso va con media query. */}
       <style>{`
+        .boton-imprimir-termico { display: none; }
         @media (min-width: 1024px) {
           .home-contenedor { max-width: 64rem; }
           .home-segmentos { max-width: 420px; }
+          .boton-imprimir-termico { display: inline-flex; }
         }
       `}</style>
       <div className="max-w-md mx-auto px-6 py-6 space-y-6 relative z-10 home-contenedor">
@@ -587,6 +592,23 @@ export function HomeScreen({ user, orders, onViewOrder, onNewOrder, onViewProfil
                                     <StatusIcon className="w-3.5 h-3.5" />
                                     {config.label}
                                   </Badge>
+                                  {onImprimirTermico && (isAdmin || user.role === 'dispatch') && (
+                                    <button
+                                      type="button"
+                                      className="boton-imprimir-termico flex-shrink-0 items-center justify-center rounded-md"
+                                      style={{ width: 28, height: 28, border: 'none', background: 'rgba(118,118,128,0.12)', cursor: 'pointer' }}
+                                      title="Imprimir guía térmica"
+                                      aria-label="Imprimir guía térmica"
+                                      onClick={(e) => {
+                                        // La tarjeta entera abre el detalle: sin esto,
+                                        // imprimir también navegaría.
+                                        e.stopPropagation();
+                                        onImprimirTermico(order);
+                                      }}
+                                    >
+                                      <Printer className="w-3.5 h-3.5" style={{ color: '#007AFF' }} />
+                                    </button>
+                                  )}
                                 </div>
                                 {/* Metadatos en dos líneas fijas en vez de una fila que se
                                     partía en cualquier lado: con varias categorías el badge
