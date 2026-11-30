@@ -83,11 +83,6 @@ const statusConfig: Record<string, { label: string; color: string; bgColor: stri
 
 const SCROLL_KEY = 'ordersScrollPosition';
 
-// Cantidad total del pedido: hasta 2 decimales y con coma ("2,5"), para que
-// los productos que se piden en decimales no muestren errores de redondeo.
-const formatearCantidad = (n: number) =>
-  new Intl.NumberFormat('es-CL', { maximumFractionDigits: 2 }).format(n || 0);
-
 export function HomeScreen({ user, orders, onViewOrder, onNewOrder, onViewProfile, onOpenNotifications, unreadNotifications, onViewHistory, onGoToProduction, onGoToBakeryKDS, onGoToDashboard, onManageProducts, onUpdateOrderStatus, pagination, onPageChange, isLoading = false, accessToken, segmento, onSegmentoChange }: HomeScreenProps) {
 
   // Catálogo para poder mostrar la categoría de cada pedido en su tarjeta
@@ -596,14 +591,9 @@ export function HomeScreen({ user, orders, onViewOrder, onNewOrder, onViewProfil
                                 {/* Metadatos en dos líneas fijas en vez de una fila que se
                                     partía en cualquier lado: con varias categorías el badge
                                     ocupaba un renglón entero y los "•" quedaban colgando al
-                                    final de línea; las cantidades decimales salían como
-                                    "2.5000000001 unid.". */}
+                                    final de línea. */}
                                 <CardDescription className="text-xs mt-1.5">
                                   <span className="flex items-center min-w-0" style={{ gap: 12, whiteSpace: 'nowrap' }}>
-                                    <span className="flex items-center gap-1" style={{ flexShrink: 0 }}>
-                                      <Package className="w-3.5 h-3.5" />
-                                      {formatearCantidad(order.quantity)} unid.
-                                    </span>
                                     <span className="flex items-center gap-1" style={{ flexShrink: 0 }}>
                                       <Clock className="w-3.5 h-3.5" />
                                       {(() => {
