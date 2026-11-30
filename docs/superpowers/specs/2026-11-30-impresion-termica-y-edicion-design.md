@@ -49,7 +49,7 @@ chip de estado, un botón con ícono de impresora que:
 | Decisión | Por qué |
 |---|---|
 | Solo `admin` y `dispatch` | Pedido del usuario. La impresora está en el PC de despacho. |
-| Solo en pantallas ≥1024px | La térmica se imprime desde el PC con Chrome; en el teléfono el botón sería ruido. |
+| Solo en pantallas ≥768px | La térmica se imprime desde el PC con Chrome; en el teléfono el botón sería ruido. Se bajó de 1024px tras verificar: a 1024 no aparecía en una ventana de PC a medio ancho. |
 | Media query a mano, no `lg:` de Tailwind | El CSS de Tailwind está precompilado y casi no trae variantes `lg:`. Usar una clase inexistente falla **en silencio**. Ya hay un bloque `<style>` con `@media (min-width: 1024px)` en esta misma pantalla; se agrega ahí. |
 | Tooltip con `title` nativo | El componente `ui/tooltip` se borró por código muerto en `c3d7f8cc`. No tiene sentido resucitarlo para un tooltip. |
 | Reusar la cola en vez de imprimir aparte | Garantiza misma plantilla, mismo ancho de papel y mismos márgenes que la guía automática, y evita dos componentes dibujando en `#print-root` a la vez. |
@@ -187,7 +187,7 @@ ni `Analytics` (unidades vendidas por producto, que es el punto del informe).
 |---|---|
 | Nada se rompe | `npm test` (450 pruebas) y `npm run build` |
 | Typecheck sin regresión | `npx tsc --noEmit` debe seguir en 88 errores, no más |
-| Botón visible y bien ubicado | Revisión visual en escritorio ≥1024px |
+| Botón visible y bien ubicado | Revisión visual en escritorio ≥768px |
 
 **Lo que no se puede verificar desde acá, y queda para el usuario:**
 

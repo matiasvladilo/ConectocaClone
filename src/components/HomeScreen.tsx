@@ -301,13 +301,19 @@ export function HomeScreen({ user, orders, onViewOrder, onNewOrder, onViewProfil
       </div>
 
       {/* En escritorio (>=1024px) el inicio se ensancha. El CSS de Tailwind está
-          precompilado y casi no trae variantes lg:, por eso va con media query. */}
+          precompilado y casi no trae variantes lg:, por eso va con media query.
+
+          El botón de imprimir usa un umbral más bajo (768px) a propósito: con
+          1024px no aparecía en una ventana de PC a medio ancho, que es como se
+          trabaja de hecho. 768px lo cubre y sigue dejándolo fuera del teléfono. */}
       <style>{`
         .boton-imprimir-termico { display: none; }
+        @media (min-width: 768px) {
+          .boton-imprimir-termico { display: inline-flex; }
+        }
         @media (min-width: 1024px) {
           .home-contenedor { max-width: 64rem; }
           .home-segmentos { max-width: 420px; }
-          .boton-imprimir-termico { display: inline-flex; }
         }
       `}</style>
       <div className="max-w-md mx-auto px-6 py-6 space-y-6 relative z-10 home-contenedor">
