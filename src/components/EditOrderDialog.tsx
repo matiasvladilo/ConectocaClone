@@ -6,7 +6,6 @@ import {
     DialogTitle,
     DialogFooter,
 } from './ui/dialog';
-import { Button } from './ui/button';
 import { Input } from './ui/input';
 import { Label } from './ui/label';
 import { Textarea } from './ui/textarea';
@@ -18,14 +17,6 @@ import {
     SelectTrigger,
     SelectValue,
 } from './ui/select';
-import {
-    Table,
-    TableBody,
-    TableCell,
-    TableHead,
-    TableHeader,
-    TableRow,
-} from './ui/table';
 import {
     Plus,
     Minus,
@@ -63,6 +54,17 @@ interface OrderItem {
     price: number;
     originalQuantity: number; // To track changes
 }
+
+// Paleta de sistema de iOS (la misma familia que el resto de la app).
+const IOS = {
+    fondo: '#F2F2F7',
+    tarjeta: '#FFFFFF',
+    texto: '#000000',
+    secundario: '#8E8E93',
+    separador: 'rgba(60, 60, 67, 0.18)',
+    relleno: 'rgba(118, 118, 128, 0.12)',
+    azul: '#007AFF',
+};
 
 export function EditOrderDialog({
     isOpen,
@@ -293,9 +295,18 @@ export function EditOrderDialog({
 
     return (
         <Dialog open={isOpen} onOpenChange={(open) => !isSaving && !open && onClose()}>
-            <DialogContent className="max-w-3xl max-h-[90vh] flex flex-col p-0 gap-0">
-                <DialogHeader className="p-6 pb-2 border-b">
-                    <DialogTitle className="flex items-center gap-2 text-xl">
+            <DialogContent
+                className="max-w-3xl max-h-[90vh] flex flex-col p-0 gap-0"
+                style={{ background: IOS.fondo, borderRadius: 14, overflow: 'hidden' }}
+            >
+                <DialogHeader
+                    style={{
+                        padding: 16,
+                        borderBottom: `0.5px solid ${IOS.separador}`,
+                        background: IOS.tarjeta,
+                    }}
+                >
+                    <DialogTitle className="flex items-center gap-2" style={{ fontSize: 17, fontWeight: 600, color: IOS.texto }}>
                         <Edit className="w-5 h-5 text-blue-600" />
                         Editar Pedido #{order.id.slice(0, 8)}
                     </DialogTitle>
@@ -303,16 +314,21 @@ export function EditOrderDialog({
 
                 <div className="flex-1 overflow-y-auto p-6 space-y-6">
                     {/* Add Product Section */}
-                    <div className="bg-blue-50/50 p-4 rounded-lg border border-blue-100 space-y-3">
-                        <Label className="text-blue-900 font-semibold">Agregar Producto</Label>
+                    <div style={{ background: IOS.tarjeta, borderRadius: 14, padding: 16, display: 'flex', flexDirection: 'column', gap: 12 }}>
+                        <Label style={{ fontSize: 13, fontWeight: 600, color: IOS.secundario, textTransform: 'uppercase', letterSpacing: 0.2 }}>
+                            Agregar Producto
+                        </Label>
                         <div className="flex gap-2">
                             <div className="relative flex-1">
-                                <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-gray-400" />
+                                <Search className="absolute left-2.5 top-2.5 h-4 w-4" style={{ color: IOS.secundario }} />
                                 <Select
                                     value={selectedProductToAdd}
                                     onValueChange={setSelectedProductToAdd}
                                 >
-                                    <SelectTrigger className="w-full pl-9 bg-white">
+                                    <SelectTrigger
+                                        className="w-full pl-9"
+                                        style={{ height: 44, borderRadius: 10, background: IOS.relleno, border: 'none' }}
+                                    >
                                         <SelectValue placeholder="Seleccionar producto..." />
                                     </SelectTrigger>
                                     <SelectContent>
@@ -322,7 +338,7 @@ export function EditOrderDialog({
                                                 value={searchTerm}
                                                 onChange={(e) => setSearchTerm(e.target.value)}
                                                 onKeyDown={(e) => e.stopPropagation()}
-                                                className="h-8"
+                                                style={{ height: 44, borderRadius: 10, background: IOS.relleno, border: 'none' }}
                                                 autoFocus
                                             />
                                         </div>
@@ -331,133 +347,146 @@ export function EditOrderDialog({
                                                 <SelectItem key={product.id} value={product.id}>
                                                     <div className="flex justify-between w-full gap-4">
                                                         <span>{product.name}</span>
-                                                        <span className="text-gray-500">{formatCLP(product.price)}</span>
+                                                        <span style={{ color: IOS.secundario }}>{formatCLP(product.price)}</span>
                                                     </div>
                                                 </SelectItem>
                                             ))}
                                             {filteredProducts.length === 0 && (
-                                                <div className="p-2 text-sm text-gray-500 text-center">No encontrado</div>
+                                                <div className="p-2 text-sm text-center" style={{ color: IOS.secundario }}>No encontrado</div>
                                             )}
                                         </ScrollArea>
                                     </SelectContent>
                                 </Select>
                             </div>
-                            <Button onClick={handleAddProduct} disabled={!selectedProductToAdd}>
-                                <Plus className="w-4 h-4 mr-1" />
+                            <button
+                                type="button"
+                                onClick={handleAddProduct}
+                                disabled={!selectedProductToAdd}
+                                style={{
+                                    height: 44, borderRadius: 10, border: 'none', padding: '0 16px',
+                                    background: IOS.azul, color: '#fff',
+                                    display: 'flex', alignItems: 'center', gap: 6,
+                                    fontSize: 15, fontWeight: 600,
+                                    cursor: !selectedProductToAdd ? 'default' : 'pointer',
+                                    opacity: !selectedProductToAdd ? 0.5 : 1,
+                                }}
+                            >
+                                <Plus className="w-4 h-4" />
                                 Agregar
-                            </Button>
+                            </button>
                         </div>
                     </div>
 
-                    {/* Order Items Table */}
-                    <div className="border rounded-lg overflow-hidden">
-                        <Table>
-                            <TableHeader className="bg-gray-50">
-                                <TableRow>
-                                    <TableHead className="w-[40%]">Producto</TableHead>
-                                    <TableHead className="text-right">Precio</TableHead>
-                                    <TableHead className="text-center w-[120px]">Cantidad</TableHead>
-                                    <TableHead className="text-right">Subtotal</TableHead>
-                                    <TableHead className="w-[50px]"></TableHead>
-                                </TableRow>
-                            </TableHeader>
-                            <TableBody>
-                                {orderItems.map((item) => (
-                                    <TableRow key={item.productId}>
-                                        <TableCell className="font-medium">
-                                            {item.name}
-                                            {item.originalQuantity === 0 && (
-                                                <Badge variant="outline" className="ml-2 bg-green-50 text-green-700 border-green-200 text-[10px]">
-                                                    Nuevo
-                                                </Badge>
-                                            )}
+                    {/* Order Items List */}
+                    <div style={{ background: IOS.tarjeta, borderRadius: 14, overflow: 'hidden' }}>
+                        {orderItems.map((item, index) => {
+                            const productDef = products.find(p => p.id === item.productId);
+                            const allowDecimal = (productDef as any)?.allowDecimal === true;
+                            const step = allowDecimal ? 0.5 : 1;
+                            return (
+                                <div key={item.productId}>
+                                    {index > 0 && <div style={{ height: 0.5, background: IOS.separador, marginLeft: 16 }} />}
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: 12, minHeight: 44, padding: '10px 16px' }}>
+                                        <div className="flex-1 min-w-0">
+                                            <div className="flex items-center gap-2">
+                                                <span style={{ fontSize: 16, color: IOS.texto }}>{item.name}</span>
+                                                {item.originalQuantity === 0 && (
+                                                    <Badge variant="outline" className="bg-green-50 text-green-700 border-green-200 text-[10px]">
+                                                        Nuevo
+                                                    </Badge>
+                                                )}
+                                            </div>
                                             {isPrecioMixto(item) && (
-                                                <div className="text-[10px] text-blue-600 font-normal mt-0.5">
+                                                <div style={{ fontSize: 11, color: IOS.azul, marginTop: 2 }}>
                                                     Cruza stock de distinto costo: precio promedio
                                                 </div>
                                             )}
-                                        </TableCell>
-                                        <TableCell className="text-right">{formatCLP(getItemUnitPrice(item))}</TableCell>
-                                        <TableCell>
-                                            {(() => {
-                                                const productDef = products.find(p => p.id === item.productId);
-                                                const allowDecimal = (productDef as any)?.allowDecimal === true;
-                                                const step = allowDecimal ? 0.5 : 1;
-                                                return (
-                                                    <div className="flex items-center justify-center gap-2">
-                                                        <Button
-                                                            variant="outline"
-                                                            size="icon"
-                                                            className="h-7 w-7"
-                                                            onClick={() => {
-                                                                setDecimalInputs(prev => { const n = { ...prev }; delete n[item.productId]; return n; });
-                                                                handleQuantityChange(item.productId, -step);
-                                                            }}
-                                                        >
-                                                            <Minus className="w-3 h-3" />
-                                                        </Button>
-                                                        {allowDecimal ? (
-                                                            <input
-                                                                type="text"
-                                                                inputMode="decimal"
-                                                                value={decimalInputs[item.productId] ?? item.quantity}
-                                                                onChange={(e) => {
-                                                                    const raw = e.target.value.replace(',', '.');
-                                                                    if (!/^[\d]*\.?[\d]*$/.test(raw)) return;
-                                                                    setDecimalInputs(prev => ({ ...prev, [item.productId]: raw }));
-                                                                    const parsed = parseFloat(raw);
-                                                                    if (!isNaN(parsed) && parsed > 0) {
-                                                                        setOrderItems(prev => prev.map(i =>
-                                                                            i.productId === item.productId ? { ...i, quantity: Math.round(parsed * 1000) / 1000 } : i
-                                                                        ));
-                                                                    }
-                                                                }}
-                                                                onBlur={() => setDecimalInputs(prev => { const n = { ...prev }; delete n[item.productId]; return n; })}
-                                                                className="w-14 text-center text-sm border rounded px-1 py-0.5 focus:outline-none focus:ring-1 focus:ring-blue-400"
-                                                            />
-                                                        ) : (
-                                                            <span className="w-6 text-center text-sm">{item.quantity}</span>
-                                                        )}
-                                                        <Button
-                                                            variant="outline"
-                                                            size="icon"
-                                                            className="h-7 w-7"
-                                                            onClick={() => {
-                                                                setDecimalInputs(prev => { const n = { ...prev }; delete n[item.productId]; return n; });
-                                                                handleQuantityChange(item.productId, step);
-                                                            }}
-                                                        >
-                                                            <Plus className="w-3 h-3" />
-                                                        </Button>
-                                                    </div>
-                                                );
-                                            })()}
-                                        </TableCell>
-                                        <TableCell className="text-right font-medium">
-                                            {formatCLP(getItemTotal(item))}
-                                        </TableCell>
-                                        <TableCell>
-                                            <Button
-                                                variant="ghost"
-                                                size="icon"
-                                                className="h-8 w-8 text-red-500 hover:text-red-700 hover:bg-red-50"
-                                                onClick={() => handleRemoveItem(item.productId)}
+                                            <div style={{ fontSize: 15, color: IOS.secundario, marginTop: 2 }}>
+                                                {formatCLP(getItemUnitPrice(item))} c/u
+                                            </div>
+                                        </div>
+
+                                        <div className="flex items-center gap-2 flex-shrink-0">
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    setDecimalInputs(prev => { const n = { ...prev }; delete n[item.productId]; return n; });
+                                                    handleQuantityChange(item.productId, -step);
+                                                }}
+                                                style={{
+                                                    width: 28, height: 28, borderRadius: '50%', border: 'none',
+                                                    background: IOS.relleno, display: 'flex', alignItems: 'center', justifyContent: 'center',
+                                                    cursor: 'pointer', flexShrink: 0,
+                                                }}
                                             >
-                                                <Trash2 className="w-4 h-4" />
-                                            </Button>
-                                        </TableCell>
-                                    </TableRow>
-                                ))}
-                            </TableBody>
-                        </Table>
+                                                <Minus className="w-3 h-3" style={{ color: IOS.texto }} />
+                                            </button>
+                                            {allowDecimal ? (
+                                                <input
+                                                    type="text"
+                                                    inputMode="decimal"
+                                                    value={decimalInputs[item.productId] ?? item.quantity}
+                                                    onChange={(e) => {
+                                                        const raw = e.target.value.replace(',', '.');
+                                                        if (!/^[\d]*\.?[\d]*$/.test(raw)) return;
+                                                        setDecimalInputs(prev => ({ ...prev, [item.productId]: raw }));
+                                                        const parsed = parseFloat(raw);
+                                                        if (!isNaN(parsed) && parsed > 0) {
+                                                            setOrderItems(prev => prev.map(i =>
+                                                                i.productId === item.productId ? { ...i, quantity: Math.round(parsed * 1000) / 1000 } : i
+                                                            ));
+                                                        }
+                                                    }}
+                                                    onBlur={() => setDecimalInputs(prev => { const n = { ...prev }; delete n[item.productId]; return n; })}
+                                                    className="w-14 text-center text-sm"
+                                                    style={{ border: 'none', background: IOS.relleno, borderRadius: 8, padding: '4px 2px', color: IOS.texto }}
+                                                />
+                                            ) : (
+                                                <span style={{ width: 24, textAlign: 'center', fontSize: 15, color: IOS.texto }}>{item.quantity}</span>
+                                            )}
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    setDecimalInputs(prev => { const n = { ...prev }; delete n[item.productId]; return n; });
+                                                    handleQuantityChange(item.productId, step);
+                                                }}
+                                                style={{
+                                                    width: 28, height: 28, borderRadius: '50%', border: 'none',
+                                                    background: IOS.relleno, display: 'flex', alignItems: 'center', justifyContent: 'center',
+                                                    cursor: 'pointer', flexShrink: 0,
+                                                }}
+                                            >
+                                                <Plus className="w-3 h-3" style={{ color: IOS.texto }} />
+                                            </button>
+                                        </div>
+
+                                        <div style={{ width: 90, textAlign: 'right', fontSize: 15, fontWeight: 600, color: IOS.texto, flexShrink: 0 }}>
+                                            {formatCLP(getItemTotal(item))}
+                                        </div>
+
+                                        <button
+                                            type="button"
+                                            onClick={() => handleRemoveItem(item.productId)}
+                                            style={{
+                                                width: 28, height: 28, borderRadius: '50%', border: 'none',
+                                                background: 'rgba(255, 59, 48, 0.12)', display: 'flex', alignItems: 'center', justifyContent: 'center',
+                                                cursor: 'pointer', flexShrink: 0,
+                                            }}
+                                        >
+                                            <Trash2 className="w-3.5 h-3.5" style={{ color: '#FF3B30' }} />
+                                        </button>
+                                    </div>
+                                </div>
+                            );
+                        })}
                     </div>
 
                     {/* Totals & Notes */}
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                         <div className="space-y-4">
                             <div className="space-y-2">
-                                <Label htmlFor="deadline" className="flex items-center gap-1.5">
-                                    <Calendar className="w-4 h-4 text-gray-500" />
+                                <Label htmlFor="deadline" className="flex items-center gap-1.5" style={{ color: IOS.texto }}>
+                                    <Calendar className="w-4 h-4" style={{ color: IOS.secundario }} />
                                     Fecha de entrega
                                 </Label>
                                 <Input
@@ -465,51 +494,76 @@ export function EditOrderDialog({
                                     type="date"
                                     value={deadline}
                                     onChange={(e) => setDeadline(e.target.value)}
+                                    style={{ height: 44, borderRadius: 10, background: IOS.relleno, border: 'none' }}
                                 />
                             </div>
                             <div className="space-y-2">
-                                <Label htmlFor="notes">Notas del Pedido</Label>
+                                <Label htmlFor="notes" style={{ color: IOS.texto }}>Notas del Pedido</Label>
                                 <Textarea
                                     id="notes"
                                     placeholder="Instrucciones especiales..."
                                     value={notes}
                                     onChange={(e) => setNotes(e.target.value)}
-                                    className="h-20 resize-none"
+                                    className="resize-none"
+                                    style={{ minHeight: 80, borderRadius: 10, background: IOS.relleno, border: 'none' }}
                                 />
                             </div>
                         </div>
-                        <div className="bg-gray-50 p-4 rounded-lg space-y-3 h-fit">
-                            <div className="flex justify-between text-sm">
-                                <span className="text-gray-600">Items ({orderItems.length})</span>
-                                <span>{orderItems.reduce((acc, item) => acc + item.quantity, 0)} unidades</span>
+                        <div style={{ background: IOS.tarjeta, borderRadius: 14, padding: 16, display: 'flex', flexDirection: 'column', gap: 12, height: 'fit-content' }}>
+                            <div className="flex justify-between" style={{ fontSize: 14 }}>
+                                <span style={{ color: IOS.secundario }}>Items ({orderItems.length})</span>
+                                <span style={{ color: IOS.texto }}>{orderItems.reduce((acc, item) => acc + item.quantity, 0)} unidades</span>
                             </div>
-                            <Separator />
+                            <Separator style={{ background: IOS.separador, height: 0.5 }} />
                             <div className="flex justify-between items-center">
-                                <span className="font-semibold text-lg">Total</span>
-                                <span className="font-bold text-xl text-blue-600">{formatCLP(calculateTotal())}</span>
+                                <span style={{ fontSize: 17, fontWeight: 700, color: IOS.texto }}>Total</span>
+                                <span style={{ fontSize: 17, fontWeight: 700, color: IOS.azul }}>{formatCLP(calculateTotal())}</span>
                             </div>
                         </div>
                     </div>
                 </div>
 
-                <DialogFooter className="p-6 border-t bg-gray-50">
-                    <Button variant="outline" onClick={onClose} disabled={isSaving}>
+                <DialogFooter
+                    style={{
+                        display: 'flex', gap: 10, padding: 16,
+                        borderTop: `0.5px solid ${IOS.separador}`, background: IOS.tarjeta,
+                    }}
+                >
+                    <button
+                        type="button"
+                        onClick={onClose}
+                        disabled={isSaving}
+                        style={{
+                            flex: 1, height: 48, borderRadius: 12, border: 'none',
+                            background: IOS.relleno, color: IOS.azul,
+                            fontSize: 17, fontWeight: 600,
+                            cursor: isSaving ? 'default' : 'pointer', opacity: isSaving ? 0.5 : 1,
+                        }}
+                    >
                         Cancelar
-                    </Button>
-                    <Button
+                    </button>
+                    <button
+                        type="button"
                         onClick={handleSave}
                         disabled={isSaving || orderItems.length === 0}
-                        className="bg-blue-600 hover:bg-blue-700 min-w-[140px]"
+                        style={{
+                            flex: 1, height: 48, borderRadius: 12, border: 'none',
+                            background: IOS.azul, color: '#fff',
+                            fontSize: 17, fontWeight: 600,
+                            display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8,
+                            cursor: isSaving || orderItems.length === 0 ? 'default' : 'pointer',
+                            opacity: isSaving || orderItems.length === 0 ? 0.5 : 1,
+                        }}
                     >
                         {isSaving ? (
                             <>Guardando...</>
                         ) : (
                             <>
-                                <Save className="w-4 h-4 mr-2" />
+                                <Save className="w-4 h-4" />
                                 Guardar Cambios
                             </>
                         )}
-                    </Button>
+                    </button>
                 </DialogFooter>
             </DialogContent>
         </Dialog>
