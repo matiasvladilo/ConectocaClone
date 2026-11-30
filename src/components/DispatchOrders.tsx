@@ -21,11 +21,14 @@ import {
 } from 'lucide-react';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './ui/select';
 import { motion, AnimatePresence } from 'motion/react';
+import { SwipeableOrderCard } from './SwipeableOrderCard';
+import { aplicarCambioEstado } from '../utils/cambioEstadoDeslizando';
 import { formatCLP } from '../utils/format';
 import { formatDateCL } from '../utils/dateUtils';
 import { StandardDeliveryGuideContent } from './StandardDeliveryGuide';
 import { EditOrderDialog } from './EditOrderDialog';
 import { canEditOrder, isOrderEditableStatus } from '../utils/orderPermissions';
+import { idPedidoCoincide } from '../utils/busquedaPedido';
 
 interface DispatchOrdersProps {
   orders: Order[];
@@ -136,7 +139,7 @@ export function DispatchOrders({
   // Filter orders
   const filteredOrders = orders.filter(order => {
     const matchesSearch =
-      order.id.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      idPedidoCoincide(order.id, searchTerm) ||
       order.customerName.toLowerCase().includes(searchTerm.toLowerCase()) ||
       order.productName.toLowerCase().includes(searchTerm.toLowerCase());
 
@@ -169,7 +172,7 @@ export function DispatchOrders({
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-blue-50 via-white to-yellow-50 p-4 md:p-6 lg:p-8">
+    <div className="min-h-screen bg-gradient-to-br from-blue-50 via-white to-yellow-50 p-4 md:p-6 lg:p-8" style={{ paddingTop: 'max(env(safe-area-inset-top), 1rem)' }}>
       {/* Hidden print component */}
       {selectedOrderForPrint && (
         <div className="hidden print:block">
@@ -362,6 +365,12 @@ export function DispatchOrders({
                       exit={{ opacity: 0, scale: 0.9 }}
                       transition={{ duration: 0.2 }}
                     >
+                      <SwipeableOrderCard
+                        orderId={order.id}
+                        status={order.status}
+                        userRole={userRole}
+                        onCambiarEstado={(id, destino, previo) => aplicarCambioEstado(onUpdateOrderStatus, id, destino, previo)}
+                      >
                       <Card className={`hover:shadow-xl transition-shadow duration-300 border-2 ${isFutureGroup ? 'border-dashed bg-slate-50 border-purple-200 hover:shadow-md' : ''}`}>
                         <CardHeader className="pb-3">
                           <div className="flex items-start justify-between gap-2">
@@ -538,6 +547,7 @@ export function DispatchOrders({
                           </div>
                         </CardContent>
                       </Card>
+                      </SwipeableOrderCard>
                     </motion.div>
                   ));
                 };

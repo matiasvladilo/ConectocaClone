@@ -222,7 +222,10 @@ export const authAPI = {
     email: string,
     password: string,
     name: string,
-    role: 'local' | 'admin' | 'production' | 'dispatch' | 'worker' | 'user',
+    // A-02: solo roles de autoservicio. El servidor ignora cualquier otro valor
+    // (ROLES_AUTOSERVICIO en el Edge Function) y cae a 'user'; el tipo acotado
+    // está para que un llamador nuevo no vuelva a intentarlo sin darse cuenta.
+    role: 'local' | 'user',
     businessAction: 'create' | 'join',
     businessName?: string,
     businessCode?: string
@@ -236,16 +239,32 @@ export const authAPI = {
         role: role || 'user',
         businessAction,
         businessName,
-        businessCode
+        businessCode,
+        // Pide el flujo nuevo (verificación por correo). Sin esto el servidor
+        // se comporta como antes; así la PWA publicada no cambia.
+        flujoCuenta: 2,
       }),
     });
   },
 
-  resetPassword: async (email: string): Promise<{ success: boolean; message: string }> => {
-    return fetchAPI('/auth/reset-password', {
+  resendVerification: async (email: string): Promise<{ success: boolean; message: string }> => {
+    return fetchAPI('/auth/resend-verification', {
       method: 'POST',
       body: JSON.stringify({ email }),
     });
+  },
+  resetPassword: async (email: string): Promise<{ success: boolean; message: string }> => {
+    return fetchAPI('/auth/reset-password', {
+      method: 'POST',
+      body: JSON.stringify({ email, flujoCuenta: 2 }),
+    });
+  },
+};
+
+// Eliminar la propia cuenta (ver DELETE /account en el Edge Function).
+export const cuentaAPI = {
+  eliminar: async (token: string): Promise<void> => {
+    await fetchAPI('/account', { method: 'DELETE' }, token);
   },
 };
 
@@ -365,6 +384,11 @@ export const ordersAPI = {
       if (stockMatch) {
         throw new Error(`Stock insuficiente para "${stockMatch[1].trim()}"`);
       }
+      // Trigger order_items_categoria_permitida (20261112_a).
+      const categoriaMatch = (error.message || '').match(/CATEGORIA_NO_PERMITIDA:(.+)/);
+      if (categoriaMatch) {
+        throw new Error(`"${categoriaMatch[1].trim()}" no está habilitado para tu local`);
+      }
       throw new Error(`Error guardando pedido: ${error.message}`);
     }
 
@@ -425,6 +449,11 @@ export const ordersAPI = {
       const stockMatch = (error.message || '').match(/STOCK_INSUFICIENTE:(.+)/);
       if (stockMatch) {
         throw new Error(`Stock insuficiente para "${stockMatch[1].trim()}"`);
+      }
+      // Trigger order_items_categoria_permitida (20261112_a).
+      const categoriaMatch = (error.message || '').match(/CATEGORIA_NO_PERMITIDA:(.+)/);
+      if (categoriaMatch) {
+        throw new Error(`"${categoriaMatch[1].trim()}" no está habilitado para tu local`);
       }
       // La RPC rechaza si el pedido no es del negocio del usuario o su rol no
       // puede editar (mismo criterio que canEditOrder, pero del lado servidor).
@@ -507,10 +536,20 @@ export interface Notification {
 
 // Notifications API
 export const notificationsAPI = {
-  getAll: async (token: string): Promise<Notification[]> => {
-    const response = await fetchAPI('/notifications', {}, token);
-    // Return the data array or empty array if not present
-    return response?.data || [];
+  /**
+   * Las más recientes (`limit`) + el total real de no leídas.
+   *
+   * `completa: true` = respondió el servidor viejo, que ignora `limit`, manda la
+   * bandeja entera y no trae `unreadCount`: en ese caso quien llama debe filtrar
+   * (preferencias) y contar sobre `items` completos, y recién después recortar.
+   */
+  getRecent: async (token: string, limit = 50): Promise<{ items: Notification[]; unreadCount: number; completa: boolean }> => {
+    const response = await fetchAPI(`/notifications?limit=${limit}`, {}, token);
+    const items: Notification[] = Array.isArray(response?.data) ? response.data : [];
+    if (typeof response?.unreadCount === 'number') {
+      return { items: items.slice(0, limit), unreadCount: response.unreadCount, completa: false };
+    }
+    return { items, unreadCount: items.filter((n) => !n.read).length, completa: true };
   },
 
   create: async (token: string, notification: {
@@ -626,7 +665,8 @@ export const productsAPI = {
     return response?.data || response;
   },
 
-  delete: async (token: string, productId: string): Promise<{ deleted: boolean }> => {
+  // archived=true: el producto tenía pedidos, así que se archivó en vez de borrarse.
+  delete: async (token: string, productId: string): Promise<{ deleted: boolean; archived?: boolean }> => {
     const response = await fetchAPI(`/products/${productId}`, {
       method: 'DELETE',
     }, token);
@@ -1096,6 +1136,22 @@ export const businessAPI = {
     const response = await fetchAPI('/business/members', {}, token);
     return response?.data || response;
   },
+
+  // Contraparte de A-02: al dejar de aceptar roles elevados en el registro,
+  // esta es la vía legítima para otorgarlos. Solo admin del mismo negocio; el
+  // servidor además impide cambiarse el rol a uno mismo y quitarle admin al
+  // propietario del negocio.
+  setMemberRole: async (
+    token: string,
+    memberId: string,
+    role: UserProfile['role'],
+  ): Promise<UserProfile> => {
+    const response = await fetchAPI(`/business/members/${memberId}/role`, {
+      method: 'PUT',
+      body: JSON.stringify({ role }),
+    }, token);
+    return response?.data || response;
+  },
 };
 
 // Production Areas API
@@ -1153,5 +1209,43 @@ export const stockEventsAPI = {
   getByProduct: async (token: string, productId: string, limit: number = 50): Promise<StockEvent[]> => {
     const response = await fetchAPI(`/products/${productId}/stock-events?limit=${limit}`, {}, token);
     return response?.data || [];
+  },
+};
+/**
+ * Categorías que puede pedir cada miembro (tabla categorias_permitidas,
+ * migración 20261112_a). Lista vacía = puede pedir todo. Se lee directo con el
+ * cliente de Supabase (RLS: cada uno ve las suyas, el admin las de su negocio)
+ * y se escribe solo con la RPC fijar_categorias_permitidas, que exige admin.
+ */
+export const categoriasPermitidasAPI = {
+  mias: async (): Promise<string[]> => {
+    const { createClient } = await import('./supabase/client');
+    const supabase = createClient();
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) return [];
+    const { data, error } = await supabase
+      .from('categorias_permitidas').select('category_id').eq('profile_id', user.id);
+    // Si la tabla todavía no existe (migración sin aplicar) se trata como "sin
+    // restricción": la base igual es la que hace cumplir la regla.
+    if (error) return [];
+    return (data || []).map((r: any) => r.category_id);
+  },
+  de: async (profileId: string): Promise<string[]> => {
+    const { createClient } = await import('./supabase/client');
+    const { data, error } = await createClient()
+      .from('categorias_permitidas').select('category_id').eq('profile_id', profileId);
+    if (error) throw new Error('No se pudieron cargar las categorías permitidas');
+    return (data || []).map((r: any) => r.category_id);
+  },
+  fijar: async (profileId: string, categorias: string[]): Promise<void> => {
+    const { createClient } = await import('./supabase/client');
+    const { error } = await createClient().rpc('fijar_categorias_permitidas', {
+      p_profile: profileId,
+      p_categorias: categorias,
+    });
+    if (error) {
+      if (/NO_AUTORIZADO/.test(error.message)) throw new Error('Solo un administrador puede cambiar esto');
+      throw new Error('No se pudo guardar. ¿Está aplicada la migración de categorías permitidas?');
+    }
   },
 };

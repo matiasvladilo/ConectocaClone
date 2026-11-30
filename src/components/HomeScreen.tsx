@@ -1,14 +1,16 @@
 import React from 'react';
 import { User, Order } from '../App';
-import { Button } from './ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from './ui/card';
 import { Badge } from './ui/badge';
-import { Package, Plus, User as UserIcon, Clock, CheckCircle2, Truck, Sparkles, TrendingUp, History, MessageSquare, Factory, BarChart3, X, Store } from 'lucide-react';
+import { Package, Plus, Menu, Bell, Clock, CheckCircle2, Truck, TrendingUp, ChevronRight, MessageSquare, BarChart3, X, Store } from 'lucide-react';
 import { PaginationControls } from './PaginationControls';
 import { PaginationInfo, productsAPI, categoriesAPI, Product, Category } from '../utils/api';
 import { nombreCategoriaRaiz } from '../utils/categoryTree';
 import logo from '../assets/logo-icon.png';
 import { motion } from 'motion/react';
+import { SwipeableOrderCard } from './SwipeableOrderCard';
+import { type FlowStep } from '../utils/orderStatusFlow';
+import { aplicarCambioEstado } from '../utils/cambioEstadoDeslizando';
 
 interface HomeScreenProps {
   user: User;
@@ -16,11 +18,16 @@ interface HomeScreenProps {
   onViewOrder: (order: Order) => void;
   onNewOrder: () => void;
   onViewProfile: () => void;
+  onOpenNotifications?: () => void;
+  unreadNotifications?: number;
   onViewHistory?: () => void;
   onGoToProduction?: () => void;
   onGoToDashboard?: () => void;
   onManageProducts?: () => void;
   onGoToBakeryKDS?: () => void;
+  // Cambiar el estado de un pedido deslizando la tarjeta. Mismo handler que usa
+  // OrderDetail; si no se pasa, el deslizado queda desactivado.
+  onUpdateOrderStatus?: (orderId: string, newStatus: any, progress: number) => Promise<void>;
   pagination?: PaginationInfo;
   onPageChange?: (page: number) => void;
   isLoading?: boolean;
@@ -68,8 +75,16 @@ const statusConfig: Record<string, { label: string; color: string; bgColor: stri
 
 const SCROLL_KEY = 'ordersScrollPosition';
 
-export function HomeScreen({ user, orders, onViewOrder, onNewOrder, onViewProfile, onViewHistory, onGoToProduction, onGoToBakeryKDS, onGoToDashboard, onManageProducts, pagination, onPageChange, isLoading = false, accessToken }: HomeScreenProps) {
-  const [showFutureOrders, setShowFutureOrders] = React.useState(true);
+// Cantidad total del pedido: hasta 2 decimales y con coma ("2,5"), para que
+// los productos que se piden en decimales no muestren errores de redondeo.
+const formatearCantidad = (n: number) =>
+  new Intl.NumberFormat('es-CL', { maximumFractionDigits: 2 }).format(n || 0);
+
+export function HomeScreen({ user, orders, onViewOrder, onNewOrder, onViewProfile, onOpenNotifications, unreadNotifications, onViewHistory, onGoToProduction, onGoToBakeryKDS, onGoToDashboard, onManageProducts, onUpdateOrderStatus, pagination, onPageChange, isLoading = false, accessToken }: HomeScreenProps) {
+  // Control segmentado de la lista de pedidos (estilo iOS). Reemplaza al
+  // botón "Mostrar/Ocultar Futuros", que mezclaba los pedidos de días
+  // siguientes arriba de los de hoy.
+  const [segmento, setSegmento] = React.useState<'hoy' | 'proximos' | 'anteriores'>('hoy');
 
   // Catálogo para poder mostrar la categoría de cada pedido en su tarjeta
   // (pedido de un trabajador: cuesta encontrar el pedido correcto a simple
@@ -77,6 +92,11 @@ export function HomeScreen({ user, orders, onViewOrder, onNewOrder, onViewProfil
   // de sus productos, así que hay que cruzar por productId contra el catálogo.
   const [catalogProducts, setCatalogProducts] = React.useState<Product[] | null>(null);
   const [catalogCategories, setCatalogCategories] = React.useState<Category[] | null>(null);
+
+  // Confirmó un cambio de estado deslizando una tarjeta. La lógica (aviso +
+  // "Deshacer" + error) se comparte con despacho y producción en el helper.
+  const cambiarEstadoPedido = (orderId: string, destino: FlowStep, previo: FlowStep) =>
+    aplicarCambioEstado(onUpdateOrderStatus, orderId, destino, previo);
 
   React.useEffect(() => {
     (async () => {
@@ -135,22 +155,68 @@ export function HomeScreen({ user, orders, onViewOrder, onNewOrder, onViewProfil
   // Otherwise, show only first 5 orders (legacy behavior)
   const displayOrders = pagination ? orders : orders.slice(0, 5);
 
+  // Cada pedido cae en un segmento según su día de entrega (o el de creación
+  // si no tiene fecha de entrega), comparando fechas LOCALES para no correrse
+  // de día por la zona horaria.
+  const inicioDeHoy = new Date();
+  inicioDeHoy.setHours(0, 0, 0, 0);
+  const diaDelPedido = (order: Order) => {
+    if (order.deadline) {
+      const [y, m, d] = order.deadline.split('T')[0].split('-').map(Number);
+      return new Date(y, m - 1, d);
+    }
+    const creado = new Date(order.createdAt || order.date);
+    creado.setHours(0, 0, 0, 0);
+    return creado;
+  };
+  const pedidosPorSegmento: Record<'hoy' | 'proximos' | 'anteriores', Order[]> = { hoy: [], proximos: [], anteriores: [] };
+  displayOrders.forEach(order => {
+    const dia = diaDelPedido(order).getTime();
+    const destino = dia === inicioDeHoy.getTime() ? 'hoy' : dia > inicioDeHoy.getTime() ? 'proximos' : 'anteriores';
+    pedidosPorSegmento[destino].push(order);
+  });
+
+  // Hoy y Próximos salen de la página 1 (la API ordena por fecha de creación,
+  // así que lo reciente está ahí); la paginación solo tiene sentido en Anteriores.
+  const cambiarSegmento = (nuevo: 'hoy' | 'proximos' | 'anteriores') => {
+    setSegmento(nuevo);
+    if (nuevo !== 'anteriores' && pagination && pagination.page !== 1 && onPageChange) {
+      onPageChange(1);
+    }
+  };
+
   // Calculate quick stats
   const pendingOrders = orders.filter(o => o.status === 'pending').length;
   const inProgressOrders = orders.filter(o => o.status === 'in_progress').length;
   const completedOrders = orders.filter(o => o.status === 'completed').length;
   const dispatchedOrders = orders.filter(o => o.status === 'dispatched').length;
-  const deliveredOrders = orders.filter(o => o.status === 'delivered').length;
-  const totalAmount = orders.reduce((sum, o) => sum + (o.total || 0), 0);
-
-  // Get unique customers count (only for admin)
-  const uniqueCustomers = user.role === 'admin'
-    ? new Set(orders.map(o => o.customerName)).size
-    : 0;
 
   // Check if user is admin
   const isAdmin = user.role === 'admin';
   const isProduction = user.role === 'production';
+
+  const primerNombre = (user.name || '').trim().split(/\s+/)[0] || user.name;
+  const subtituloPanel = isAdmin ? 'Vista global del negocio' : isProduction ? 'Panel de producción' : 'Tus pedidos de hoy y próximos';
+
+  const resumen: { label: string; valor: number }[] = isAdmin || user.role === 'dispatch'
+    ? [
+        { label: 'Pendientes', valor: pendingOrders },
+        { label: 'En prep.', valor: inProgressOrders },
+        { label: 'Listos', valor: completedOrders },
+        { label: 'Despachados', valor: dispatchedOrders },
+      ]
+    : [
+        { label: 'Pendientes', valor: pendingOrders },
+        { label: 'En preparación', valor: inProgressOrders },
+        { label: 'Listos', valor: completedOrders },
+      ];
+
+  // Accesos secundarios por rol, como lista agrupada de iOS.
+  const accesos: { key: string; label: string; icon: any; color: string; onClick: () => void }[] = [];
+  if (onGoToDashboard && isProduction) accesos.push({ key: 'dash', label: 'Panel de producción', icon: BarChart3, color: '#5856D6', onClick: onGoToDashboard });
+  if (onGoToProduction && user.role === 'dispatch') accesos.push({ key: 'desp', label: 'Panel de despacho', icon: Truck, color: '#5856D6', onClick: onGoToProduction });
+  if (onGoToBakeryKDS && (user.role === 'dispatch' || user.role === 'pastry')) accesos.push({ key: 'past', label: 'Panel de pastelería', icon: Store, color: '#FF2D55', onClick: onGoToBakeryKDS });
+  if (onManageProducts && (isAdmin || isProduction)) accesos.push({ key: 'prod', label: 'Productos', icon: Package, color: '#FF9500', onClick: onManageProducts });
 
   return (
     <div
@@ -177,427 +243,107 @@ export function HomeScreen({ user, orders, onViewOrder, onNewOrder, onViewProfil
         />
       </div>
 
-      {/* Header */}
-      <div
-        className="relative z-10 shadow-2xl"
-        style={{
-          background: 'linear-gradient(135deg, #0047BA 0%, #0078FF 100%)',
-          borderBottom: '3px solid #FFD43B',
-          paddingTop: 'max(env(safe-area-inset-top), 20px)'
-        }}
-      >
-        <div className="max-w-md mx-auto px-6 py-6 home-contenedor">
-          <div className="flex items-center justify-between mb-6">
-            <div className="flex items-center gap-3">
-              <motion.div
-                className="relative"
-                whileHover={{ rotate: [0, -10, 10, -10, 0] }}
-                transition={{ duration: 0.5 }}
-              >
-                <img
-                  src={logo}
-                  alt="La Oca Logo"
-                  className="w-12 h-12 object-contain relative z-10"
-                  style={{ imageRendering: 'crisp-edges' }}
-                />
-              </motion.div>
-              <div>
-                <h1 className="text-white tracking-wide" style={{ fontSize: '18px', fontWeight: 600 }}>
-                  CONECTOCA
-                </h1>
-                <p className="text-blue-100 text-xs flex items-center gap-1.5">
-                  <Sparkles className="w-3 h-3" />
-                  Gestión de Pedidos La Oca
-                </p>
-              </div>
+      {/* Encabezado (estilo iOS). La sección "Mis Pedidos" de abajo conserva
+          su diseño original a pedido del usuario. */}
+      <div className="relative z-10" style={{ background: 'linear-gradient(135deg, #0047BA 0%, #0078FF 100%)', paddingTop: 'max(env(safe-area-inset-top), 16px)' }}>
+        <div className="max-w-md mx-auto home-contenedor" style={{ padding: '8px 16px 16px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+            <img src={logo} alt="La Oca" style={{ width: 40, height: 40, objectFit: 'contain', flexShrink: 0 }} />
+            <div className="min-w-0 flex-1">
+              <h1 className="truncate" style={{ color: '#fff', fontSize: 22, fontWeight: 700, lineHeight: 1.2 }}>Hola, {primerNombre}</h1>
+              <p className="truncate" style={{ color: 'rgba(255,255,255,0.75)', fontSize: 13 }}>{subtituloPanel}</p>
             </div>
-            <motion.button
-              onClick={onViewProfile}
-              whileHover={{ scale: 1.1 }}
-              whileTap={{ scale: 0.95 }}
-              className="w-11 h-11 rounded-full flex items-center justify-center relative overflow-hidden group"
-              style={{
-                background: 'rgba(255, 255, 255, 0.15)',
-                backdropFilter: 'blur(10px)',
-                border: '1px solid rgba(255, 255, 255, 0.2)'
-              }}
-            >
-              <UserIcon className="w-5 h-5 text-white relative z-10" />
-              <div className="absolute inset-0 bg-white/20 opacity-0 group-hover:opacity-100 transition-opacity" />
-            </motion.button>
+            {onOpenNotifications && (
+              <button
+                type="button"
+                onClick={onOpenNotifications}
+                aria-label={unreadNotifications ? `Notificaciones, ${unreadNotifications} sin leer` : 'Notificaciones'}
+                className="boton-ios"
+                style={{ ...botonRedondoIOS, position: 'relative' }}
+              >
+                <Bell style={{ width: 19, height: 19, color: '#fff' }} />
+                {!!unreadNotifications && unreadNotifications > 0 && (
+                  <span style={{
+                    position: 'absolute', top: -4, right: -6, minWidth: 18, height: 18, padding: '0 5px', borderRadius: 9,
+                    background: '#FF3B30', color: '#fff', fontSize: 11, fontWeight: 700, lineHeight: '18px', textAlign: 'center',
+                    boxShadow: '0 0 0 2px #0060E0',
+                  }}>
+                    {unreadNotifications > 99 ? '99+' : unreadNotifications}
+                  </span>
+                )}
+              </button>
+            )}
+            <button type="button" onClick={onViewProfile} aria-label="Abrir menú" className="boton-ios" style={botonRedondoIOS}>
+              <Menu style={{ width: 19, height: 19, color: '#fff' }} />
+            </button>
           </div>
 
-          <motion.div
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.1 }}
-            className="space-y-2"
-          >
-            <div className="flex items-center gap-2 flex-wrap">
-              <h2 className="text-white" style={{ fontSize: '24px', fontWeight: 600 }}>
-                ¡Hola, {user.name}! 👋
-              </h2>
-              {isAdmin && (
-                <Badge
-                  className="border px-2.5 py-1 text-xs"
-                  style={{
-                    background: 'linear-gradient(90deg, #FFD43B 0%, #FFC700 100%)',
-                    color: '#0047BA',
-                    fontWeight: 600,
-                    boxShadow: '0 2px 8px rgba(255, 212, 59, 0.3)'
-                  }}
-                >
-                  👑 ADMINISTRADOR
-                </Badge>
-              )}
+          {/* Resumen siempre visible (antes iba plegado): son los números que se
+              miran al abrir la app. Cuenta lo que trae la primera página. */}
+          {orders.length > 0 && (
+            <div
+              style={{
+                marginTop: 14, display: 'grid', gridTemplateColumns: `repeat(${resumen.length}, minmax(0, 1fr))`,
+                background: 'rgba(255,255,255,0.14)', borderRadius: 12, padding: '10px 2px',
+              }}
+            >
+              {resumen.map((r, i) => (
+                <div key={r.label} style={{ textAlign: 'center', minWidth: 0, borderLeft: i > 0 ? '0.5px solid rgba(255,255,255,0.22)' : 'none', padding: '0 2px' }}>
+                  <p style={{ color: '#fff', fontSize: 22, fontWeight: 700, lineHeight: 1.15, fontVariantNumeric: 'tabular-nums' }}>{r.valor}</p>
+                  <p className="truncate" style={{ color: 'rgba(255,255,255,0.8)', fontSize: 12, letterSpacing: -0.2 }}>{r.label}</p>
+                </div>
+              ))}
             </div>
-            <p className="text-blue-100" style={{ fontSize: '14px' }}>
-              {isAdmin ? 'Panel de Administración - Vista Global' : isProduction ? 'Panel de Producción' : 'Bienvenido a tu panel de pedidos'}
-            </p>
-          </motion.div>
-
-          {/* Quick Stats */}
-          {orders.length > 0 && isAdmin ? (
-            // Admin stats - Comprehensive global view
-            <motion.div
-              className="mt-6 grid grid-cols-2 sm:grid-cols-3 gap-2 sm:gap-2.5 home-stats"
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.2 }}
-            >
-              <div
-                className="p-3 rounded-xl backdrop-blur-md"
-                style={{
-                  background: 'rgba(255, 212, 59, 0.2)',
-                  border: '1px solid rgba(255, 212, 59, 0.3)'
-                }}
-              >
-                <div className="flex items-center gap-1.5 mb-1">
-                  <Clock className="w-3.5 h-3.5 text-yellow-200" />
-                  <span className="text-[10px] text-yellow-100">Pendientes</span>
-                </div>
-                <p className="text-white" style={{ fontSize: '18px', fontWeight: 600 }}>
-                  {pendingOrders}
-                </p>
-              </div>
-              <div
-                className="p-3 rounded-xl backdrop-blur-md"
-                style={{
-                  background: 'rgba(255, 255, 255, 0.15)',
-                  border: '1px solid rgba(255, 255, 255, 0.2)'
-                }}
-              >
-                <div className="flex items-center gap-1.5 mb-1">
-                  <Package className="w-3.5 h-3.5 text-blue-200" />
-                  <span className="text-[10px] text-blue-100">En Proceso</span>
-                </div>
-                <p className="text-white" style={{ fontSize: '18px', fontWeight: 600 }}>
-                  {inProgressOrders}
-                </p>
-              </div>
-              <div
-                className="p-3 rounded-xl backdrop-blur-md"
-                style={{
-                  background: 'rgba(16, 185, 129, 0.2)',
-                  border: '1px solid rgba(16, 185, 129, 0.3)'
-                }}
-              >
-                <div className="flex items-center gap-1.5 mb-1">
-                  <CheckCircle2 className="w-3.5 h-3.5 text-green-200" />
-                  <span className="text-[10px] text-green-100">Listos</span>
-                </div>
-                <p className="text-white" style={{ fontSize: '18px', fontWeight: 600 }}>
-                  {completedOrders}
-                </p>
-              </div>
-              <div
-                className="p-3 rounded-xl backdrop-blur-md"
-                style={{
-                  background: 'rgba(255, 255, 255, 0.15)',
-                  border: '1px solid rgba(255, 255, 255, 0.2)'
-                }}
-              >
-                <div className="flex items-center gap-1.5 mb-1">
-                  <Truck className="w-3.5 h-3.5 text-blue-200" />
-                  <span className="text-[10px] text-blue-100">Despachados</span>
-                </div>
-                <p className="text-white" style={{ fontSize: '18px', fontWeight: 600 }}>
-                  {dispatchedOrders}
-                </p>
-              </div>
-              <div
-                className="p-3 rounded-xl backdrop-blur-md col-span-2"
-                style={{
-                  background: 'rgba(255, 212, 59, 0.2)',
-                  border: '1px solid rgba(255, 212, 59, 0.3)'
-                }}
-              >
-                <div className="flex items-center gap-1.5 mb-1">
-                  <UserIcon className="w-3.5 h-3.5 text-yellow-200" />
-                  <span className="text-[10px] text-yellow-100">Clientes Activos</span>
-                </div>
-                <p className="text-white" style={{ fontSize: '18px', fontWeight: 600 }}>
-                  {uniqueCustomers}
-                </p>
-              </div>
-            </motion.div>
-          ) : orders.length > 0 && (
-            // Regular user stats
-            <motion.div
-              className="mt-6 grid grid-cols-2 gap-3"
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.2 }}
-            >
-              <div
-                className="p-3 rounded-xl backdrop-blur-md"
-                style={{
-                  background: 'rgba(255, 255, 255, 0.15)',
-                  border: '1px solid rgba(255, 255, 255, 0.2)'
-                }}
-              >
-                <div className="flex items-center gap-2 mb-1">
-                  <Clock className="w-4 h-4 text-yellow-300" />
-                  <span className="text-xs text-blue-100">Pendientes</span>
-                </div>
-                <p className="text-white" style={{ fontSize: '20px', fontWeight: 600 }}>
-                  {pendingOrders}
-                </p>
-              </div>
-              <div
-                className="p-3 rounded-xl backdrop-blur-md"
-                style={{
-                  background: 'rgba(255, 255, 255, 0.15)',
-                  border: '1px solid rgba(255, 255, 255, 0.2)'
-                }}
-              >
-                <div className="flex items-center gap-2 mb-1">
-                  <Package className="w-4 h-4 text-green-300" />
-                  <span className="text-xs text-blue-100">En Proceso</span>
-                </div>
-                <p className="text-white" style={{ fontSize: '20px', fontWeight: 600 }}>
-                  {inProgressOrders}
-                </p>
-              </div>
-            </motion.div>
           )}
         </div>
       </div>
 
-      {/* En escritorio (>=1024px) el inicio se ensancha: los botones de acción
-          pasan a una fila horizontal arriba y los pedidos quedan en una sola
-          columna más ancha. El CSS de Tailwind está precompilado y casi no trae
-          variantes lg:, por eso va acá con media query (mismo patrón que
-          ProductManagement). */}
+      {/* En escritorio (>=1024px) el inicio se ensancha. El CSS de Tailwind está
+          precompilado y casi no trae variantes lg:, por eso va con media query. */}
       <style>{`
         @media (min-width: 1024px) {
           .home-contenedor { max-width: 64rem; }
-          .home-stats { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
-          .home-acciones { display: flex; gap: 0.75rem; }
-          .home-acciones > * { flex: 1 1 0; margin: 0 !important; }
-          .home-acciones button { margin-top: 0 !important; }
+          .home-segmentos { max-width: 420px; }
         }
       `}</style>
       <div className="max-w-md mx-auto px-6 py-6 space-y-6 relative z-10 home-contenedor">
-        {/* Action Buttons */}
-        <div className="space-y-3 home-acciones">
-          {/* Dashboard Button - Only for production users - ABOVE production orders button */}
-          {onGoToDashboard && isProduction && (
-            <motion.div
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.3 }}
-              whileTap={{ scale: 0.98 }}
-            >
-              <Button
-                onClick={onGoToDashboard}
-                className="w-full h-14 text-white relative overflow-hidden group shadow-lg"
-                style={{
-                  background: 'linear-gradient(90deg, #0047BA 0%, #0059FF 100%)',
-                  borderRadius: '12px',
-                  fontSize: '15px',
-                  fontWeight: 600,
-                  boxShadow: '0 4px 14px rgba(0, 71, 186, 0.3)'
-                }}
-              >
-                <div className="flex items-center justify-center gap-2 relative z-10">
-                  <BarChart3 className="w-5 h-5" />
-                  Dashboard de Producción
-                </div>
-                <div className="absolute inset-0 bg-gradient-to-r from-blue-600 to-blue-700 opacity-0 group-hover:opacity-100 transition-opacity" />
-              </Button>
-            </motion.div>
-          )}
-
-          {/* Product Management - Only for production users */}
-          {onManageProducts && isProduction && (
-            <motion.div
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.35 }}
-              whileTap={{ scale: 0.98 }}
-            >
-              <Button
-                onClick={onManageProducts}
-                className="w-full h-14 text-white relative overflow-hidden group shadow-lg"
-                style={{
-                  background: 'linear-gradient(90deg, #2563EB 0%, #3B82F6 100%)', // slightly different blue
-                  borderRadius: '12px',
-                  fontSize: '15px',
-                  fontWeight: 600,
-                  boxShadow: '0 4px 14px rgba(37, 99, 235, 0.3)'
-                }}
-              >
-                <div className="flex items-center justify-center gap-2 relative z-10">
-                  <Package className="w-5 h-5" />
-                  Gestión de Productos
-                </div>
-                <div className="absolute inset-0 bg-gradient-to-r from-blue-500 to-blue-600 opacity-0 group-hover:opacity-100 transition-opacity" />
-              </Button>
-            </motion.div>
-          )}
-
-          {/* New Order Button - Different text for production users */}
+        {/* Acción principal + accesos por rol (estilo iOS) */}
+        <div>
           {onNewOrder && (
-            <motion.div
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.4 }}
+            <button
+              type="button"
+              onClick={onNewOrder}
+              className="boton-ios"
+              style={{
+                width: '100%', height: 50, borderRadius: 12, border: 'none', background: '#007AFF', color: '#fff',
+                fontSize: 17, fontWeight: 600, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, cursor: 'pointer',
+                boxShadow: '0 4px 14px rgba(0, 122, 255, 0.25)',
+              }}
             >
-              <Button
-                onClick={onNewOrder}
-                className="w-full py-6 text-gray-900 hover:bg-yellow-400 transition-all group relative overflow-hidden"
-                style={{
-                  background: 'linear-gradient(90deg, #FFD43B 0%, #FFC700 100%)',
-                  borderRadius: '12px',
-                  fontSize: '15px',
-                  fontWeight: 600,
-                  boxShadow: '0 4px 14px rgba(255, 212, 59, 0.4)'
-                }}
-              >
-                <div className="flex items-center justify-center gap-2 relative z-10">
-                  <Plus className="w-5 h-5" />
-                  {isProduction ? 'Realizar nueva orden de producción' : 'Realizar nuevo pedido'}
-                </div>
-                <div className="absolute inset-0 bg-gradient-to-r from-yellow-400 to-yellow-500 opacity-0 group-hover:opacity-100 transition-opacity" />
-              </Button>
-            </motion.div>
+              <Plus style={{ width: 20, height: 20 }} strokeWidth={2.5} />
+              {isProduction ? 'Nueva orden de producción' : 'Nuevo pedido'}
+            </button>
           )}
 
-          {/* Production Area Button - Only for admin and dispatch users */}
-          {/* El admin entra a Despacho desde Mi Perfil: acá solo queda Gestionar Productos como botón principal. */}
-          {onGoToProduction && user.role === 'dispatch' && (
-            <motion.div
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.32 }}
-              whileTap={{ scale: 0.98 }}
-            >
-              <Button
-                onClick={onGoToProduction}
-                className="w-full h-12 text-white relative overflow-hidden group shadow-lg"
-                style={{
-                  background: 'linear-gradient(90deg, #0047BA 0%, #0059FF 100%)',
-                  borderRadius: '12px',
-                  fontSize: '14px',
-                  fontWeight: 600,
-                  boxShadow: '0 4px 14px rgba(0, 71, 186, 0.3)'
-                }}
-              >
-                <div className="flex items-center justify-center gap-2 relative z-10">
-                  <Factory className="w-5 h-5" />
-                  Ir a Panel de Despacho
-                </div>
-                <div className="absolute inset-0 bg-gradient-to-r from-blue-600 to-blue-700 opacity-0 group-hover:opacity-100 transition-opacity" />
-              </Button>
-            </motion.div>
-          )}
-
-          {/* Gestionar Productos (admin): ocupa el lugar del botón de Pastelería,
-              que el admin igual puede abrir desde el panel. Va en azul (el color que
-              tenía Despacho en este lugar) para no repetir el amarillo de
-              "Realizar nuevo pedido" justo arriba. */}
-          {onManageProducts && user.role === 'admin' && (
-            <motion.div
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.33 }}
-              whileTap={{ scale: 0.98 }}
-            >
-              <Button
-                onClick={onManageProducts}
-                className="w-full h-12 relative overflow-hidden group shadow-lg mt-3"
-                style={{
-                  background: 'linear-gradient(90deg, #0047BA 0%, #0059FF 100%)',
-                  borderRadius: '12px',
-                  fontSize: '14px',
-                  fontWeight: 600,
-                  boxShadow: '0 4px 14px rgba(0, 71, 186, 0.3)',
-                  color: 'white'
-                }}
-              >
-                <div className="flex items-center justify-center gap-2 relative z-10">
-                  <Package className="w-5 h-5" />
-                  Gestionar Productos
-                </div>
-                <div className="absolute inset-0 bg-gradient-to-r from-blue-600 to-blue-700 opacity-0 group-hover:opacity-100 transition-opacity" />
-              </Button>
-            </motion.div>
-          )}
-
-          {/* Bakery KDS Button (despacho y pastelería; el admin ve Gestionar Productos) */}
-          {onGoToBakeryKDS && (user.role === 'dispatch' || user.role === 'pastry') && (
-            <motion.div
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.33 }}
-              whileTap={{ scale: 0.98 }}
-            >
-              <Button
-                onClick={onGoToBakeryKDS}
-                className="w-full h-12 text-white relative overflow-hidden group shadow-lg mt-3"
-                style={{
-                  background: 'linear-gradient(90deg, #D946EF 0%, #EC4899 100%)',
-                  borderRadius: '12px',
-                  fontSize: '14px',
-                  fontWeight: 600,
-                  boxShadow: '0 4px 14px rgba(236, 72, 153, 0.3)'
-                }}
-              >
-                <div className="flex items-center justify-center gap-2 relative z-10">
-                  <Store className="w-5 h-5" />
-                  Ir a Panel de Pastelería
-                </div>
-                <div className="absolute inset-0 bg-gradient-to-r from-pink-500 to-pink-600 opacity-0 group-hover:opacity-100 transition-opacity" />
-              </Button>
-            </motion.div>
-          )}
-
-          {/* History Button */}
-          {onViewHistory && (
-            <motion.div
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.35 }}
-              whileTap={{ scale: 0.98 }}
-            >
-              <Button
-                onClick={onViewHistory}
-                variant="outline"
-                className="w-full h-12 border-2 hover:bg-blue-50 hover:border-[#0059FF] transition-colors group"
-                style={{
-                  borderRadius: '12px',
-                  fontSize: '14px',
-                  fontWeight: 600,
-                  borderColor: '#E0EDFF'
-                }}
-              >
-                <div className="flex items-center justify-center gap-2 text-[#0047BA] group-hover:text-[#0059FF] transition-colors">
-                  <History className="w-5 h-5" />
-                  Ver historial completo
-                </div>
-              </Button>
-            </motion.div>
+          {accesos.length > 0 && (
+            <div style={{ background: '#fff', borderRadius: 12, overflow: 'hidden', marginTop: 12 }}>
+              {accesos.map((a, i) => {
+                const Icono = a.icon;
+                return (
+                  <div key={a.key}>
+                    {i > 0 && <div style={{ height: 0.5, background: 'rgba(60, 60, 67, 0.18)', marginLeft: 56 }} />}
+                    <button type="button" onClick={a.onClick} className="fila-ios"
+                      style={{ width: '100%', height: 48, display: 'flex', alignItems: 'center', gap: 12, padding: '0 12px 0 16px', border: 'none', background: 'transparent', textAlign: 'left', cursor: 'pointer' }}>
+                      <span style={{ width: 29, height: 29, borderRadius: 7, background: a.color, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                        <Icono style={{ width: 17, height: 17, color: '#fff' }} />
+                      </span>
+                      <span style={{ flex: 1, fontSize: 17, color: '#000' }}>{a.label}</span>
+                      <ChevronRight style={{ width: 18, height: 18, color: '#C7C7CC' }} />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
           )}
         </div>
 
@@ -612,18 +358,32 @@ export function HomeScreen({ user, orders, onViewOrder, onNewOrder, onViewProfil
               {pagination ? 'Mis Pedidos' : 'Pedidos Recientes'}
             </h3>
             <div className="flex items-center gap-3">
-              <button
-                onClick={() => setShowFutureOrders(!showFutureOrders)}
-                className={`text-[11px] px-2.5 py-1 rounded-full transition-all flex items-center gap-1 border font-medium ${showFutureOrders
-                  ? 'bg-purple-50 text-purple-700 border-purple-200 hover:bg-purple-100'
-                  : 'bg-gray-100 text-gray-500 border-gray-200 hover:bg-gray-200'
-                  }`}
-                title={showFutureOrders ? 'Ocultar Pedidos Futuros' : 'Mostrar Pedidos Futuros'}
-              >
-                <Store className="w-3 h-3" />
-                {showFutureOrders ? 'Ocultar Futuros' : 'Mostrar Futuros'}
-              </button>
-              {pagination && (
+              {/* Historial completo: enlace discreto "Ver todo" (estilo
+                  encabezado de sección de iOS) en vez de un botón grande;
+                  la pestaña "Anteriores" ya cubre lo reciente. */}
+              {onViewHistory ? (
+                <button
+                  type="button"
+                  onClick={onViewHistory}
+                  aria-label={pagination ? `Ver historial completo (${pagination.total} pedidos)` : 'Ver historial completo'}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 2,
+                    minHeight: 44,
+                    padding: '0 2px',
+                    fontSize: 15,
+                    fontWeight: 500,
+                    color: '#0059FF',
+                    background: 'none',
+                    border: 'none',
+                    cursor: 'pointer',
+                  }}
+                >
+                  Ver todo
+                  <ChevronRight style={{ width: 17, height: 17 }} />
+                </button>
+              ) : pagination && (
                 <span
                   className="text-xs px-2 py-1 rounded-full"
                   style={{
@@ -636,6 +396,49 @@ export function HomeScreen({ user, orders, onViewOrder, onNewOrder, onViewProfil
                 </span>
               )}
             </div>
+          </div>
+
+          <div
+            role="tablist"
+            aria-label="Filtrar pedidos"
+            className="flex p-1 mb-4 home-segmentos"
+            style={{ background: 'rgba(0, 71, 186, 0.08)', borderRadius: '10px' }}
+          >
+            {([
+              ['hoy', 'Hoy'],
+              ['proximos', 'Próximos'],
+              ['anteriores', 'Anteriores'],
+            ] as const).map(([valor, etiqueta]) => {
+              const activo = segmento === valor;
+              const cantidad = valor === 'anteriores' ? null : pedidosPorSegmento[valor].length;
+              return (
+                <button
+                  key={valor}
+                  type="button"
+                  role="tab"
+                  aria-selected={activo}
+                  onClick={() => cambiarSegmento(valor)}
+                  className="flex-1 flex items-center justify-center gap-1.5 py-1.5 text-sm transition-colors"
+                  style={{
+                    borderRadius: '8px',
+                    fontWeight: activo ? 600 : 500,
+                    color: activo ? '#0047BA' : '#64748B',
+                    background: activo ? 'white' : 'transparent',
+                    boxShadow: activo ? '0 1px 3px rgba(0, 71, 186, 0.15)' : 'none'
+                  }}
+                >
+                  {etiqueta}
+                  {cantidad !== null && cantidad > 0 && (
+                    <span
+                      className="text-xs rounded-full"
+                      style={{ background: activo ? 'rgba(0, 71, 186, 0.1)' : 'rgba(100, 116, 139, 0.12)', lineHeight: '18px', padding: '0 6px' }}
+                    >
+                      {cantidad}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
           </div>
 
           <div className="space-y-3">
@@ -689,97 +492,38 @@ export function HomeScreen({ user, orders, onViewOrder, onNewOrder, onViewProfil
             ) : (
               <div className={isLoading ? 'opacity-50 transition-opacity duration-300 pointer-events-none' : ''}>
                 {(() => {
-                  const today = new Date();
-                  today.setHours(0, 0, 0, 0);
+                  const etiquetaDeDia = (order: Order) =>
+                    diaDelPedido(order).toLocaleDateString('es-CL', { weekday: 'long', day: 'numeric', month: 'long' });
 
-                  const getDeadlineLocal = (deadline: string) => {
-                    const parts = deadline.split('T')[0].split('-');
-                    const d = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
-                    d.setHours(0, 0, 0, 0);
-                    return d;
-                  };
-
-                  const isTodayOrder = (deadline?: string) => {
-                    if (!deadline) return false;
-                    const dl = getDeadlineLocal(deadline);
-                    return dl.getTime() === today.getTime();
-                  };
-
-                  const isFutureOrder = (deadline?: string) => {
-                    if (!deadline) return false;
-                    const dl = getDeadlineLocal(deadline);
-                    return dl > today;
-                  };
-
-                  const getDateKey = (dateStr: string) => {
-                    const date = new Date(dateStr);
-                    return date.toLocaleDateString('es-CL', {
-                      weekday: 'long',
-                      day: 'numeric',
-                      month: 'long'
-                    });
-                  };
-
-                  // Separate upcoming (today + future, toggle-controlled) and regular orders
-                  const upcomingOrders: typeof displayOrders = [];
-                  const regularOrders: typeof displayOrders = [];
-
-                  displayOrders.forEach(order => {
-                    if (isTodayOrder(order.deadline) || isFutureOrder(order.deadline)) {
-                      upcomingOrders.push(order);
-                    } else {
-                      regularOrders.push(order);
-                    }
+                  // Agrupa por día manteniendo el orden de llegada. En Próximos se
+                  // ordena del día más cercano al más lejano.
+                  const pedidosDelSegmento = pedidosPorSegmento[segmento];
+                  const grupos: Record<string, typeof displayOrders> = {};
+                  const ordenados = segmento === 'proximos'
+                    ? [...pedidosDelSegmento].sort((x, y) => diaDelPedido(x).getTime() - diaDelPedido(y).getTime())
+                    : pedidosDelSegmento;
+                  ordenados.forEach(order => {
+                    const clave = etiquetaDeDia(order);
+                    if (!grupos[clave]) grupos[clave] = [];
+                    grupos[clave].push(order);
                   });
 
-                  // Group regular orders by deadline (if exists) or creation date
-                  const regularGrouped: Record<string, typeof displayOrders> = {};
-                  regularOrders.forEach(order => {
-                    let dateKey: string;
-                    if (order.deadline) {
-                      const parts = order.deadline.split('T')[0].split('-');
-                      const dl = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
-                      dateKey = dl.toLocaleDateString('es-CL', { weekday: 'long', day: 'numeric', month: 'long' });
-                    } else {
-                      dateKey = getDateKey(order.createdAt || order.date);
-                    }
-                    if (!regularGrouped[dateKey]) regularGrouped[dateKey] = [];
-                    regularGrouped[dateKey].push(order);
-                  });
-
-                  // Group upcoming orders by deadline, marking today vs future
-                  // Each entry: { orders, isToday }
-                  const upcomingGrouped: Record<string, { orders: typeof displayOrders; isToday: boolean }> = {};
-                  upcomingOrders.forEach(order => {
-                    const parts = order.deadline!.split('T')[0].split('-');
-                    const deadlineDate = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
-                    const isToday = isTodayOrder(order.deadline);
-                    const dateKey = isToday
-                      ? 'Hoy · ' + deadlineDate.toLocaleDateString('es-CL', { weekday: 'long', day: 'numeric', month: 'long' })
-                      : 'Para el ' + deadlineDate.toLocaleDateString('es-CL', { weekday: 'long', day: 'numeric', month: 'long' });
-                    if (!upcomingGrouped[dateKey]) upcomingGrouped[dateKey] = { orders: [], isToday };
-                    upcomingGrouped[dateKey].orders.push(order);
-                  });
-
-                  const renderOrderGroup = ([dateLabel, groupOrders]: [string, typeof displayOrders], groupIndex: number, isFutureGroup: boolean, isTodayGroup: boolean = false) => (
+                  const renderOrderGroup = ([dateLabel, groupOrders]: [string, typeof displayOrders], groupIndex: number, mostrarTitulo: boolean) => (
                     <div key={dateLabel} className="space-y-3 mb-6">
-                      {/* Date Header */}
-                      <motion.div
-                        initial={{ opacity: 0, x: -10 }}
-                        animate={{ opacity: 1, x: 0 }}
-                        transition={{ delay: 0.3 + (groupIndex * 0.1) }}
-                        className="flex items-center gap-2 pb-1 pt-2"
-                      >
-                        <div className={`h-px flex-1 ${isTodayGroup ? 'bg-gradient-to-r from-orange-300 to-transparent' : isFutureGroup ? 'bg-gradient-to-r from-purple-300 to-transparent' : 'bg-gradient-to-r from-blue-200 to-transparent'}`} />
-                        <span
-                          className={`text-sm font-medium capitalize px-2 py-1 rounded-full backdrop-blur-sm border ${isTodayGroup ? 'text-orange-800 bg-orange-50/80 border-orange-200 shadow-sm' : isFutureGroup ? 'text-purple-800 bg-purple-50/80 border-purple-200 shadow-sm' : 'text-blue-800 bg-blue-50/80 border-blue-100'}`}
+                      {/* Date Header (en Hoy no hace falta: todo es del mismo día) */}
+                      {mostrarTitulo && (
+                        <motion.div
+                          initial={{ opacity: 0, x: -10 }}
+                          animate={{ opacity: 1, x: 0 }}
+                          transition={{ delay: 0.1 + (groupIndex * 0.05) }}
+                          className="flex items-center gap-2 pb-1 pt-2"
                         >
-                          {isTodayGroup && <Clock className="w-3.5 h-3.5 inline mr-1 -mt-0.5 text-orange-600" />}
-                          {!isTodayGroup && isFutureGroup && <Clock className="w-3.5 h-3.5 inline mr-1 -mt-0.5 text-purple-600" />}
-                          {dateLabel}
-                        </span>
-                        <div className={`h-px flex-1 ${isTodayGroup ? 'bg-gradient-to-l from-orange-300 to-transparent' : isFutureGroup ? 'bg-gradient-to-l from-purple-300 to-transparent' : 'bg-gradient-to-l from-blue-200 to-transparent'}`} />
-                      </motion.div>
+                          <span className="text-sm font-medium text-gray-500">
+                            {dateLabel.charAt(0).toUpperCase() + dateLabel.slice(1)}
+                          </span>
+                          <div className="h-px flex-1 bg-gradient-to-r from-blue-200 to-transparent" />
+                        </motion.div>
+                      )}
 
                       {/* Orders for this date */}
                       {groupOrders.map((order, index) => {
@@ -798,9 +542,15 @@ export function HomeScreen({ user, orders, onViewOrder, onNewOrder, onViewProfil
                             animate={{ opacity: 1, y: 0 }}
                             transition={{ delay: 0.4 + (groupIndex * 0.1) + (index * 0.05) }}
                           >
+                            <SwipeableOrderCard
+                              orderId={order.id}
+                              status={order.status}
+                              userRole={user.role}
+                              onTap={() => handleViewOrder(order)}
+                              onCambiarEstado={cambiarEstadoPedido}
+                            >
                             <Card
-                              className={`cursor-pointer transition-all duration-300 border-2 group ${isTodayGroup ? 'hover:shadow-xl' : isFutureGroup ? 'hover:shadow-md border-dashed bg-slate-50 border-purple-200' : 'hover:shadow-xl'}`}
-                              onClick={() => handleViewOrder(order)}
+                              className="cursor-pointer transition-all duration-300 border-2 group hover:shadow-xl"
                               style={{
                                 borderRadius: '16px',
                                 borderLeftWidth: order.status === 'pending' || order.status === 'in_progress' || order.status === 'completed' ? '4px' : '2px',
@@ -809,12 +559,12 @@ export function HomeScreen({ user, orders, onViewOrder, onNewOrder, onViewProfil
                                     order.status === 'completed' ? '#10B981' : undefined
                               }}
                             >
-                              <CardHeader className="pb-3">
-                                <div className="flex justify-between items-start gap-3">
+                              <CardHeader className="pb-2 pt-3">
+                                <div className="flex justify-between items-center gap-2">
                                   <div className="flex items-center gap-2 flex-1 min-w-0">
                                     <CardTitle
-                                      className={`${isTodayGroup ? 'text-orange-900 group-hover:text-orange-700' : isFutureGroup ? 'text-purple-900 group-hover:text-purple-700' : 'text-[#0047BA] group-hover:text-[#0059FF]'} transition-colors truncate`}
-                                      style={{ fontSize: '16px', fontWeight: 600 }}
+                                      className="text-[#0047BA] group-hover:text-[#0059FF] transition-colors truncate"
+                                      style={{ fontSize: '14px', fontWeight: 600 }}
                                     >
                                       Pedido #{order.id.slice(0, 8).toUpperCase()}
                                     </CardTitle>
@@ -839,117 +589,134 @@ export function HomeScreen({ user, orders, onViewOrder, onNewOrder, onViewProfil
                                     {config.label}
                                   </Badge>
                                 </div>
-                                {categoriasDePedido(order).length > 0 && (
-                                  <Badge
-                                    className="bg-blue-50 text-blue-700 border-blue-200 border mt-2"
-                                    style={{ fontSize: '11px', fontWeight: 600 }}
-                                  >
-                                    {categoriasDePedido(order).join(', ')}
-                                  </Badge>
-                                )}
-                                <CardDescription className="flex items-center gap-3 text-xs mt-2 flex-wrap">
-                                  <span className="flex items-center gap-1">
-                                    <Package className="w-3.5 h-3.5" />
-                                    {order.quantity} unid.
-                                  </span>
-                                  <span>•</span>
-                                  <span className="flex items-center gap-1">
-                                    <Clock className="w-3.5 h-3.5" />
-                                    {(() => {
-                                      const createdAt = order.createdAt || order.date;
-                                      // Compare LOCAL calendar dates (not UTC) to avoid midnight-shift false positives
-                                      const localDay = (d: Date) => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
-                                      const deadlineDay = order.deadline ? localDay(new Date(order.deadline.slice(0, 10) + 'T12:00:00')) : null;
-                                      const createdDay = createdAt ? localDay(new Date(createdAt)) : null;
-                                      const hora = new Date(createdAt).toLocaleString('es-CL', {
-                                        hour: '2-digit',
-                                        minute: '2-digit',
-                                        hour12: false
-                                      });
-                                      // Un pedido anticipado se hizo otro día que el de entrega:
-                                      // además de la hora se muestra la fecha en que se hizo,
-                                      // si no "14:32" se leería como hora de hoy.
-                                      if (deadlineDay && createdDay && deadlineDay !== createdDay) {
-                                        const fecha = new Date(createdAt).toLocaleDateString('es-CL', {
-                                          day: 'numeric',
-                                          month: 'short'
+                                {/* Metadatos en dos líneas fijas en vez de una fila que se
+                                    partía en cualquier lado: con varias categorías el badge
+                                    ocupaba un renglón entero y los "•" quedaban colgando al
+                                    final de línea; las cantidades decimales salían como
+                                    "2.5000000001 unid.". */}
+                                <CardDescription className="text-xs mt-1.5">
+                                  <span className="flex items-center min-w-0" style={{ gap: 12, whiteSpace: 'nowrap' }}>
+                                    <span className="flex items-center gap-1" style={{ flexShrink: 0 }}>
+                                      <Package className="w-3.5 h-3.5" />
+                                      {formatearCantidad(order.quantity)} unid.
+                                    </span>
+                                    <span className="flex items-center gap-1" style={{ flexShrink: 0 }}>
+                                      <Clock className="w-3.5 h-3.5" />
+                                      {(() => {
+                                        const createdAt = order.createdAt || order.date;
+                                        // Compare LOCAL calendar dates (not UTC) to avoid midnight-shift false positives
+                                        const localDay = (d: Date) => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+                                        const deadlineDay = order.deadline ? localDay(new Date(order.deadline.slice(0, 10) + 'T12:00:00')) : null;
+                                        const createdDay = createdAt ? localDay(new Date(createdAt)) : null;
+                                        const hora = new Date(createdAt).toLocaleString('es-CL', {
+                                          hour: '2-digit',
+                                          minute: '2-digit',
+                                          hour12: false
                                         });
-                                        return `Pedido anticipado · ${fecha}, ${hora}`;
-                                      }
-                                      return hora;
-                                    })()}
-                                  </span>
-                                  {order.customerName && (
-                                    <>
-                                      <span>•</span>
-                                      <span className="flex items-center gap-1 font-medium text-blue-600">
-                                        <Store className="w-3.5 h-3.5" />
-                                        {order.customerName}
+                                        // Si el pedido se hizo otro día que el de entrega, se
+                                        // antepone la fecha para que "14:32" no se lea como hora
+                                        // de hoy. Antes esto llevaba el rótulo "Pedido anticipado",
+                                        // que aparecía en casi todos los pedidos y sumaba ruido.
+                                        if (deadlineDay && createdDay && deadlineDay !== createdDay) {
+                                          const fecha = new Date(createdAt).toLocaleDateString('es-CL', {
+                                            day: 'numeric',
+                                            month: 'short'
+                                          });
+                                          return `${fecha}, ${hora}`;
+                                        }
+                                        return hora;
+                                      })()}
+                                    </span>
+                                    {/* El local se omite en la cuenta del propio local: ya
+                                        figura en el saludo y se repetía en cada tarjeta. */}
+                                    {order.customerName && order.customerName !== user.name && (
+                                      <span className="flex items-center gap-1 font-medium text-blue-600 min-w-0">
+                                        <Store className="w-3.5 h-3.5" style={{ flexShrink: 0 }} />
+                                        <span className="truncate">{order.customerName}</span>
                                       </span>
-                                    </>
-                                  )}
+                                    )}
+                                  </span>
+                                  {(() => {
+                                    const categorias = categoriasDePedido(order);
+                                    if (categorias.length === 0) return null;
+                                    const visibles = categorias.slice(0, 2);
+                                    const resto = categorias.length - visibles.length;
+                                    return (
+                                      <span className="flex items-center mt-1.5 min-w-0" style={{ gap: 6, overflow: 'hidden', whiteSpace: 'nowrap' }}>
+                                        {visibles.map((c) => (
+                                          <span
+                                            key={c}
+                                            className="truncate"
+                                            style={{
+                                              fontSize: 11, fontWeight: 600, color: '#1D4ED8', background: '#EFF6FF',
+                                              borderRadius: 6, padding: '2px 7px', maxWidth: '45%',
+                                            }}
+                                          >
+                                            {c}
+                                          </span>
+                                        ))}
+                                        {resto > 0 && (
+                                          <span style={{ fontSize: 11, fontWeight: 600, color: '#6B7280', flexShrink: 0 }}>
+                                            +{resto}
+                                          </span>
+                                        )}
+                                      </span>
+                                    );
+                                  })()}
                                 </CardDescription>
                               </CardHeader>
-                              <CardContent className="pt-0">
-                                <div
-                                  className="w-full rounded-full h-2.5 overflow-hidden"
-                                  style={{ background: 'rgba(0, 71, 186, 0.1)' }}
-                                >
-                                  <motion.div
-                                    className="h-2.5 rounded-full"
-                                    style={{
-                                      background: order.status === 'completed'
-                                        ? 'linear-gradient(90deg, #10B981 0%, #059669 100%)'
-                                        : order.status === 'in_progress'
-                                          ? 'linear-gradient(90deg, #0059FF 0%, #004BCE 100%)'
-                                          : 'linear-gradient(90deg, #F59E0B 0%, #D97706 100%)',
-                                      width: `${order.progress}%`
-                                    }}
-                                    initial={{ width: 0 }}
-                                    animate={{ width: `${order.progress}%` }}
-                                    transition={{ duration: 0.8, delay: 0.5 + (groupIndex * 0.1) + (index * 0.05) }}
-                                  />
-                                </div>
-                                <div className="flex items-center justify-between mt-2">
-                                  <p className="text-xs text-gray-600" style={{ fontWeight: 500 }}>
-                                    {order.progress}% completado
-                                  </p>
-                                  {order.progress === 100 && (
-                                    <span className="text-xs text-green-600 flex items-center gap-1">
-                                      <CheckCircle2 className="w-3.5 h-3.5" />
-                                      Completado
-                                    </span>
-                                  )}
+                              <CardContent className="pt-0 pb-3">
+                                <div className="flex items-center gap-2">
+                                  <div
+                                    className="flex-1 rounded-full h-1.5 overflow-hidden"
+                                    style={{ background: 'rgba(0, 71, 186, 0.1)' }}
+                                  >
+                                    <motion.div
+                                      className="h-1.5 rounded-full"
+                                      style={{
+                                        background: order.status === 'completed'
+                                          ? 'linear-gradient(90deg, #10B981 0%, #059669 100%)'
+                                          : order.status === 'in_progress'
+                                            ? 'linear-gradient(90deg, #0059FF 0%, #004BCE 100%)'
+                                            : 'linear-gradient(90deg, #F59E0B 0%, #D97706 100%)',
+                                        width: `${order.progress}%`
+                                      }}
+                                      initial={{ width: 0 }}
+                                      animate={{ width: `${order.progress}%` }}
+                                      transition={{ duration: 0.8, delay: 0.5 + (groupIndex * 0.1) + (index * 0.05) }}
+                                    />
+                                  </div>
+                                  <span className="text-[11px] text-gray-500 tabular-nums" style={{ fontWeight: 500 }}>
+                                    {order.progress}%
+                                  </span>
                                 </div>
                               </CardContent>
                             </Card>
+                            </SwipeableOrderCard>
                           </motion.div>
                         );
                       })}
                     </div>
                   );
 
-                  // Render today (always visible) + future (toggle-controlled) first, then regular
-                  let currentGroupIndex = 0;
-                  const renderedGroups: React.ReactNode[] = [];
-
-                  Object.entries(upcomingGrouped).forEach(([dateKey, { orders, isToday }]) => {
-                    if (isToday || showFutureOrders) {
-                      renderedGroups.push(renderOrderGroup([dateKey, orders], currentGroupIndex++, !isToday, isToday));
-                    }
-                  });
-
-                  Object.entries(regularGrouped).forEach(entry => {
-                    renderedGroups.push(renderOrderGroup(entry, currentGroupIndex++, false, false));
-                  });
-
-                  return renderedGroups;
+                  const entradas = Object.entries(grupos);
+                  if (entradas.length === 0) {
+                    const vacio = {
+                      hoy: 'No hay pedidos para hoy',
+                      proximos: 'No hay pedidos para los próximos días',
+                      anteriores: 'No hay pedidos anteriores en esta página',
+                    }[segmento];
+                    return (
+                      <p className="text-center text-sm text-gray-500" style={{ padding: '40px 0' }}>{vacio}</p>
+                    );
+                  }
+                  return entradas.map((entrada, i) => renderOrderGroup(entrada, i, segmento !== 'hoy'));
                 })()}
               </div>
             )}
 
             {/* Pagination Controls */}
-            {pagination && onPageChange && (
+            {pagination && onPageChange && segmento === 'anteriores' && (
               <div className="mt-6">
                 <PaginationControls
                   pagination={pagination}
@@ -964,3 +731,8 @@ export function HomeScreen({ user, orders, onViewOrder, onNewOrder, onViewProfil
     </div>
   );
 }
+
+const botonRedondoIOS: React.CSSProperties = {
+  width: 36, height: 36, borderRadius: 18, border: 'none', flexShrink: 0, cursor: 'pointer',
+  display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(255,255,255,0.18)',
+};

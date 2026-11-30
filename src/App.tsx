@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useMemo } from "react";
+import { useState, useEffect, useLayoutEffect, useRef, useMemo } from "react";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { LoginScreen } from "./components/LoginScreen";
 import { HomeScreen } from "./components/HomeScreen";
@@ -22,26 +22,31 @@ import { ProductIngredientConfig } from "./components/ProductIngredientConfig";
 import { PWAHead } from "./components/PWAHead";
 import { InstallPWA } from "./components/InstallPWA";
 import { AudioInitializer } from "./components/AudioInitializer";
+import { ImpresionAutomatica } from "./components/ImpresionAutomatica";
+import { impresionAutomaticaActiva } from "./utils/impresionAutomatica";
 import { Toaster } from "./components/ui/sonner";
 import { createClient, setRememberSession } from "./utils/supabase/client";
 import { registerServiceWorker } from "./utils/registerServiceWorker";
+import { isNativePlatform } from "./utils/platform";
+import { useAndroidBackButton } from "./utils/useAndroidBackButton";
 import { mapApiOrder } from "./utils/mapApiOrder";
 import {
-  authAPI,
   ordersAPI,
   profileAPI,
   notificationsAPI,
-  productsAPI,
   API_BASE_URL,
   type Order as APIOrder,
   type PaginatedResponse,
   type Notification,
 } from "./utils/api";
 import { toast } from "sonner";
-import { Bell } from "lucide-react";
-import { Badge } from "./components/ui/badge";
-import { motion, AnimatePresence } from "motion/react";
 import { notifyNewOrder, notifyOrderUpdate, playNotificationSound } from "./utils/notificationSound";
+import {
+  cargarSilenciadas,
+  categoriaDeEstado,
+  estaSilenciada,
+  guardarSilenciadas,
+} from "./utils/preferenciasNotificaciones";
 import { ComplaintsPanel } from "./features/complaints/ComplaintsPanel";
 import { complaintsAPI } from "./features/complaints/api";
 import {
@@ -180,10 +185,39 @@ export default function App() {
   // tiene que devolver al lugar del que vino el usuario.
   const [pantallaAnterior, setPantallaAnterior] = useState<Pantalla>("home");
 
+  // Productos se abre desde el Inicio o desde Mi cuenta: "volver" regresa al
+  // lugar de origen (antes el admin siempre caía en Mi cuenta).
+  const [origenProductos, setOrigenProductos] = useState<"home" | "profile">("home");
+
   const irAPantalla = (destino: Pantalla) => {
     setPantallaAnterior(currentScreen);
     setCurrentScreen(destino);
   };
+
+  // Botón atrás de Android. "home" y "login" son raíz: desde ahí el back
+  // minimiza la app. Desde cualquier otra pantalla, vuelve a "home" (el mismo
+  // destino al que lleva el botón "volver" de casi todas las pantallas). Es un
+  // retroceso de un nivel, suficiente para una navegación plana por estado.
+  const esPantallaRaiz = currentScreen === "home" || currentScreen === "login";
+
+  // "Mi cuenta" ya no es una pantalla: es un panel que se desliza sobre la
+  // pantalla actual (como el de notificaciones). Se conserva "profile" como
+  // destino de navegación para no tocar los "volver" de cada sección: cuando
+  // algo navega a "profile", se redirige a la pantalla de origen y se abre el
+  // panel, así el usuario vuelve justo al menú desde el que entró.
+  const [perfilAbierto, setPerfilAbierto] = useState(false);
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
+
+  useAndroidBackButton({
+    canExit: esPantallaRaiz && !perfilAbierto && !notificationsOpen,
+    onBack: notificationsOpen
+      ? () => setNotificationsOpen(false)
+      : perfilAbierto
+      ? () => setPerfilAbierto(false)
+      : esPantallaRaiz
+        ? null
+        : () => setCurrentScreen("home"),
+  });
 
   // Debug: Log screen changes
   useEffect(() => {
@@ -211,8 +245,17 @@ export default function App() {
   const [notifications, setNotifications] = useState<
     Notification[]
   >([]);
-  const [notificationsOpen, setNotificationsOpen] =
-    useState(false);
+  // Total real de no leídas (lo da el servidor): la lista trae solo las 50
+  // más recientes, así que contarlas acá subestimaría el badge.
+  const [unreadCount, setUnreadCount] = useState(0);
+  // Categorías de notificación que el usuario apagó (Mi cuenta → Notificaciones).
+  // Ref espejo porque el polling corre en un setInterval con closures viejas.
+  const [silenciadas, setSilenciadas] = useState<string[]>([]);
+  const silenciadasRef = useRef<string[]>([]);
+  silenciadasRef.current = silenciadas;
+  // Pedidos esperando salir por la impresora (Mi cuenta → Impresión).
+  // Se imprimen de a uno; ver components/ImpresionAutomatica.tsx.
+  const [colaImpresion, setColaImpresion] = useState<Order[]>([]);
 
   // Use ref instead of state to avoid closure issues with setInterval
   const hasLoadedInitialOrders = useRef(false);
@@ -250,21 +293,30 @@ export default function App() {
       (document.body.style as any).textSizeAdjust = "100%";
     }
 
-    // Register Service Worker for PWA
-    registerServiceWorker({
-      onSuccess: () => {
-        console.log('[PWA] Content cached for offline use');
-      },
-      onUpdate: () => {
-        console.log('[PWA] New version available');
-        toast.info('Nueva versión disponible. Recarga la página para actualizar.', {
-          duration: 10000,
-        });
-      },
-      onError: (error) => {
-        console.error('[PWA] Service worker registration failed:', error);
-      },
-    });
+    // Register Service Worker for PWA.
+    //
+    // Solo en el navegador. Dentro del contenedor nativo (Capacitor) el bundle
+    // ya viaja empaquetado y se renueva con cada `cap sync`; un service worker
+    // con caché cache-first serviría el bundle anterior y mostraría una versión
+    // vieja de la app tras actualizar. Además la rama de caché de respuestas de
+    // API del SW (B-01 de la auditoría) no aporta nada acá y es mejor no tenerla
+    // activa sobre datos autenticados.
+    if (!isNativePlatform()) {
+      registerServiceWorker({
+        onSuccess: () => {
+          console.log('[PWA] Content cached for offline use');
+        },
+        onUpdate: () => {
+          console.log('[PWA] New version available');
+          toast.info('Nueva versión disponible. Recarga la página para actualizar.', {
+            duration: 10000,
+          });
+        },
+        onError: (error) => {
+          console.error('[PWA] Service worker registration failed:', error);
+        },
+      });
+    }
 
     checkSession();
 
@@ -315,11 +367,21 @@ export default function App() {
     return () => {
       subscription.unsubscribe();
     };
-    // initializeDemoUsers(); // Disabled to prevent blocking login requests on load
   }, []);
 
+  useLayoutEffect(() => {
+    if (currentScreen !== "profile") return;
+    setCurrentScreen(currentUser?.role === "dispatch" ? "production" : "home");
+    setPerfilAbierto(true);
+  }, [currentScreen, currentUser?.role]);
+
+  // Al cerrar sesión el panel no debe quedar abierto para el próximo usuario.
   useEffect(() => {
-    if (!isProfileVerified || currentScreen !== "profile" || currentUser?.role !== "admin" || !accessToken) {
+    if (!currentUser) setPerfilAbierto(false);
+  }, [currentUser]);
+
+  useEffect(() => {
+    if (!isProfileVerified || !perfilAbierto || currentUser?.role !== "admin" || !accessToken) {
       setPendingComplaintsCount(undefined);
       return;
     }
@@ -345,7 +407,7 @@ export default function App() {
     return () => {
       active = false;
     };
-  }, [accessToken, currentScreen, currentUser?.role, isProfileVerified]);
+  }, [accessToken, perfilAbierto, currentUser?.role, isProfileVerified]);
 
   // Initialize audio on first user interaction
   useEffect(() => {
@@ -380,6 +442,7 @@ export default function App() {
       // Clear notifications when logged out
       console.log('[POLLING] No accessToken or currentUser, skipping polling');
       setNotifications([]);
+      setUnreadCount(0);
       return;
     }
 
@@ -407,6 +470,45 @@ export default function App() {
       clearInterval(intervalId);
     };
   }, [accessToken, currentUser, ordersPagination]);
+
+  // Preferencias de notificaciones: se leen al entrar con un usuario.
+  useEffect(() => {
+    if (!currentUser?.id || !isProfileVerified) {
+      setSilenciadas([]);
+      return;
+    }
+    let activo = true;
+    cargarSilenciadas(currentUser.id)
+      .then((lista) => {
+        if (!activo) return;
+        silenciadasRef.current = lista;
+        setSilenciadas(lista);
+        loadNotifications();
+      })
+      .catch((error) => console.warn("No se pudieron leer las preferencias de notificaciones", error));
+    return () => {
+      activo = false;
+    };
+    // loadNotifications se recrea en cada render; basta con el usuario.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentUser?.id, isProfileVerified]);
+
+  const handleCambiarSilenciadas = async (lista: string[]) => {
+    if (!currentUser?.id) return;
+    const anterior = silenciadas;
+    silenciadasRef.current = lista;
+    setSilenciadas(lista);
+    loadNotifications();
+    try {
+      await guardarSilenciadas(currentUser.id, lista);
+    } catch (error) {
+      console.error("Error guardando preferencias de notificaciones:", error);
+      silenciadasRef.current = anterior;
+      setSilenciadas(anterior);
+      loadNotifications();
+      toast.error("No se pudo guardar el cambio");
+    }
+  };
 
   // Refresco proactivo de sesión al volver a la app (foco / pestaña visible).
   // En PWA/móvil el timer de auto-refresh de Supabase no corre mientras la app está
@@ -439,176 +541,17 @@ export default function App() {
     };
   }, [currentUser]);
 
-  const initializeDemoUsers = async () => {
-    // Create demo users if they don't exist (silently)
-    // All demo users belong to the same demo business
-    const demoUsers = [
-      {
-        email: "admin@demo.com",
-        password: "demo123",
-        name: "Administrador Demo",
-        role: "admin" as const,
-        isFirst: true, // First user creates the business
-      },
-      {
-        email: "produccion@demo.com",
-        password: "demo123",
-        name: "Equipo de Producción",
-        role: "production" as const,
-        isFirst: false,
-      },
-      {
-        email: "despacho@demo.com",
-        password: "demo123",
-        name: "Equipo de Despacho",
-        role: "dispatch" as const,
-        isFirst: false,
-      },
-      {
-        email: "local@demo.com",
-        password: "demo123",
-        name: "Local Centro Demo",
-        role: "local" as const,
-        isFirst: false,
-      },
-    ];
-
-    // Demo business invite code (static for demo users)
-    const DEMO_BUSINESS_CODE = "DEMOCODE";
-
-    let firstUserCreated = false;
-
-    for (const user of demoUsers) {
-      try {
-        if (user.isFirst) {
-          // First user creates the demo business
-          await authAPI.signup(
-            user.email,
-            user.password,
-            user.name,
-            user.role,
-            'create',
-            'Negocio Demo - La Oca',
-            undefined
-          );
-          console.log(`✓ Demo business created by ${user.email}`);
-          firstUserCreated = true;
-          // Wait longer to ensure business is fully saved before others try to join
-          await new Promise(resolve => setTimeout(resolve, 2000));
-        } else {
-          // Other users join the demo business
-          // Retry logic in case business is not yet available
-          let retries = 3;
-          let success = false;
-
-          while (retries > 0 && !success) {
-            try {
-              await authAPI.signup(
-                user.email,
-                user.password,
-                user.name,
-                user.role,
-                'join',
-                undefined,
-                DEMO_BUSINESS_CODE
-              );
-              console.log(`✓ Demo user joined business: ${user.email}`);
-              success = true;
-            } catch (joinError: any) {
-              const joinErrorMsg = joinError?.message || "";
-
-              // If user already exists, that's fine
-              if (joinErrorMsg.includes("already") || joinErrorMsg.includes("registrado")) {
-                success = true;
-                break;
-              }
-
-              // If code is invalid, retry after delay
-              if (joinErrorMsg.includes("Código de invitación inválido") && retries > 1) {
-                console.log(`⏳ Business not ready yet, retrying for ${user.email}... (${retries - 1} attempts left)`);
-                await new Promise(resolve => setTimeout(resolve, 1000));
-                retries--;
-              } else {
-                throw joinError;
-              }
-            }
-          }
-        }
-      } catch (error: any) {
-        // User already exists - this is expected and OK, no need to log
-        // Only log if it's a different error
-        const errorMsg = error?.message || "";
-        if (
-          !errorMsg.includes("already") &&
-          !errorMsg.includes("registrado") &&
-          !errorMsg.includes("Código de invitación inválido")
-        ) {
-          console.warn(
-            `Note: Could not create demo user ${user.email}:`,
-            errorMsg,
-          );
-        }
-        // Silently continue if user already exists or code is invalid (will retry next time)
-      }
-    }
-
-    // If first user was just created, also create demo products
-    if (firstUserCreated) {
-      await initializeDemoProducts();
-    }
-  };
-
-  const initializeDemoProducts = async () => {
-    try {
-      // Login as demo user to create products
-      const { data: { session } } = await supabase.auth.signInWithPassword({
-        email: 'admin@demo.com',
-        password: 'demo123'
-      });
-
-      if (!session?.access_token) {
-        console.log('Could not login to create demo products');
-        return;
-      }
-
-      // Create some demo products
-      const demoProducts = [
-        {
-          name: 'Pan Francés',
-          description: 'Pan fresco del día',
-          price: 2.50,
-          stock: 100
-        },
-        {
-          name: 'Croissant',
-          description: 'Croissant de mantequilla',
-          price: 3.50,
-          stock: 50
-        },
-        {
-          name: 'Empanada de Pollo',
-          description: 'Empanada casera de pollo',
-          price: 4.00,
-          stock: 30
-        }
-      ];
-
-      for (const product of demoProducts) {
-        try {
-          await productsAPI.create(session.access_token, product);
-        } catch (error: any) {
-          // Ignore errors, products might already exist
-        }
-      }
-
-      console.log('✓ Demo products initialized');
-
-      // Sign out after creating products
-      await supabase.auth.signOut();
-    } catch (error) {
-      // Silently fail, demo products are optional
-    }
-  };
+  // A-01: acá vivían `initializeDemoUsers` e `initializeDemoProducts`, con la
+  // contraseña de cuatro cuentas demo en claro — una de ellas con rol admin y
+  // existente en la base real. Era código muerto desde que la llamada quedó
+  // comentada, pero la credencial seguía en el fuente y en el historial de git,
+  // y la cuenta seguía activa.
+  //
+  // Eliminar el código no desactiva las cuentas: rotarlas o borrarlas en
+  // Supabase Auth es un cambio en producción y está anotado como pendiente en
+  // docs/SECURITY_AUDIT.md (A-01). Si vuelve a hacer falta un entorno de
+  // demostración, va en un proyecto Supabase aparte, no en el que tiene los
+  // datos reales.
 
   const checkSession = async () => {
     try {
@@ -864,7 +807,19 @@ export default function App() {
           newOrderIds: newOrders.map(o => o.id.substring(0, 8))
         });
 
-        if (newOrders.length > 0) {
+        // Impresión automática: va aparte de los avisos a propósito. En
+        // despacho puede interesar imprimir sin sonido, o sonar sin imprimir.
+        if (newOrders.length > 0 && impresionAutomaticaActiva()) {
+          setColaImpresion((cola) => {
+            const yaEnCola = new Set(cola.map((o) => o.id));
+            return [...cola, ...newOrders.filter((o) => !yaEnCola.has(o.id))];
+          });
+        }
+
+        if (newOrders.length > 0 && silenciadasRef.current.includes('pedido_nuevo')) {
+          // Avisos de pedidos nuevos apagados: solo registrar que ya se vieron.
+          newOrders.forEach(order => initialOrderIds.current.add(order.id));
+        } else if (newOrders.length > 0) {
           // Add new order IDs to the set so we don't notify again
           newOrders.forEach(order => initialOrderIds.current.add(order.id));
           console.log('%c━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━', 'color: orange; font-weight: bold');
@@ -1038,7 +993,8 @@ export default function App() {
       if (oldOrder.status !== newOrder.status) {
         // Notify about status change (only for non-production/non-admin users or specific statuses)
         if (currentUser?.role !== "production" && currentUser?.role !== "admin" &&
-          (newOrder.status === "completed" || newOrder.status === "in_progress" || newOrder.status === "dispatched")) {
+          (newOrder.status === "completed" || newOrder.status === "in_progress" || newOrder.status === "dispatched") &&
+          !silenciadasRef.current.includes(categoriaDeEstado(newOrder.status))) {
           playNotificationSound('order_update');
 
           const statusText = newOrder.status === "completed"
@@ -1075,16 +1031,28 @@ export default function App() {
     // Only load if we have a valid session
     if (!accessToken || !currentUser) {
       setNotifications([]);
+      setUnreadCount(0);
       return;
     }
 
     try {
-      const fetchedNotifications =
-        await notificationsAPI.getAll(accessToken);
-      // Ensure we always set an array, even if the response is undefined/null
-      const notificationsArray = Array.isArray(fetchedNotifications)
-        ? fetchedNotifications
-        : [];
+      const LIMITE = 50;
+      const { items: recibidas, unreadCount: totalServidor, completa } =
+        await notificationsAPI.getRecent(accessToken, LIMITE);
+      // Ocultar las categorías silenciadas. El servidor nuevo ya las excluye de
+      // la lista y del total. El viejo manda la bandeja entera: se filtra y se
+      // cuenta sobre todo, y recién después se recorta a las más recientes.
+      const visibles = recibidas.filter(
+        (n) => !estaSilenciada(n, silenciadasRef.current),
+      );
+      const notificationsArray = visibles.slice(0, LIMITE);
+      const totalNoLeidas = completa
+        ? visibles.filter((n) => !n.read).length
+        : Math.max(
+          0,
+          totalServidor -
+            recibidas.filter((n) => !n.read && estaSilenciada(n, silenciadasRef.current)).length,
+        );
 
       // Detect new warning/error notifications for stock alerts
       if (previousNotificationIds.current.size > 0) {
@@ -1114,6 +1082,7 @@ export default function App() {
       previousNotificationIds.current = new Set(notificationsArray.map(n => n.id));
 
       setNotifications(notificationsArray);
+      setUnreadCount(totalNoLeidas);
     } catch (error: any) {
       // Check if it's an auth error (401, Invalid JWT, expired)
       if (
@@ -1134,6 +1103,7 @@ export default function App() {
 
       // Set empty array on error to prevent crashes
       setNotifications([]);
+      setUnreadCount(0);
     }
   };
 
@@ -1145,6 +1115,9 @@ export default function App() {
         accessToken,
         notificationId,
       );
+      if (notifications.some((n) => n.id === notificationId && !n.read)) {
+        setUnreadCount((c) => Math.max(0, c - 1));
+      }
       setNotifications((prev) =>
         Array.isArray(prev)
           ? prev.map((n) =>
@@ -1172,9 +1145,7 @@ export default function App() {
           ? prev.map((n) => ({ ...n, read: true }))
           : [],
       );
-      toast.success(
-        "Todas las notificaciones marcadas como leídas",
-      );
+      setUnreadCount(0);
     } catch (error) {
       console.error(
         "Error marking all notifications as read:",
@@ -1194,6 +1165,9 @@ export default function App() {
         accessToken,
         notificationId,
       );
+      if (notifications.some((n) => n.id === notificationId && !n.read)) {
+        setUnreadCount((c) => Math.max(0, c - 1));
+      }
       setNotifications((prev) =>
         Array.isArray(prev)
           ? prev.filter((n) => n.id !== notificationId)
@@ -1216,6 +1190,11 @@ export default function App() {
         setSelectedOrder(order);
         setCurrentScreen("orderDetail");
         setNotificationsOpen(false);
+      } else {
+        // La lista de pedidos está paginada: uno antiguo puede no estar cargado.
+        toast("Ese pedido no está en la lista actual", {
+          description: "Búscalo en el historial de pedidos.",
+        });
       }
     }
   };
@@ -1292,7 +1271,9 @@ export default function App() {
       toast.success("Inicio de sesión exitoso");
     } catch (error: any) {
       console.error("Login error:", error);
-      toast.error(error.message || "Error al iniciar sesión");
+      // Sin toast acá: LoginScreen (el único que llama) ya muestra el error
+      // traducido ("Credenciales incorrectas…"). Con los dos salían dos
+      // avisos, uno en inglés ("Invalid login credentials").
       throw error;
     }
   };
@@ -1314,6 +1295,7 @@ export default function App() {
       setOrders([]);
       setIsInitialOrdersLoading(false);
       setNotifications([]);
+      setUnreadCount(0);
       setPendingComplaintId(null);
       setPendingComplaintsCount(undefined);
       setIsProfileVerified(false);
@@ -1333,6 +1315,7 @@ export default function App() {
       setAccessToken(null);
       setOrders([]);
       setNotifications([]);
+      setUnreadCount(0);
       setPendingComplaintId(null);
       setPendingComplaintsCount(undefined);
       setIsProfileVerified(false);
@@ -1654,9 +1637,6 @@ export default function App() {
     return Array.isArray(notifications) ? notifications : [];
   }, [notifications]);
 
-  const unreadCount = useMemo(() => {
-    return safeNotifications.filter((n) => !n.read).length;
-  }, [safeNotifications]);
 
   if (loading) {
     return (
@@ -1680,60 +1660,28 @@ export default function App() {
       {/* Audio Initializer for Dispatch (who receives orders) */}
       <AudioInitializer userRole={currentUser?.role} />
 
-      {/* Notifications Bell (only when logged in) */}
-      <AnimatePresence>
-        {currentUser && currentScreen !== "login" && (
-          <motion.button
-            initial={{ scale: 0, opacity: 0 }}
-            animate={{ scale: 1, opacity: 1 }}
-            exit={{ scale: 0, opacity: 0 }}
-            whileHover={{ scale: 1.1 }}
-            whileTap={{ scale: 0.95 }}
-            drag
-            dragConstraints={{ left: -window.innerWidth + 100, right: 0, top: -window.innerHeight + 100, bottom: 0 }}
-            dragElastic={0.1}
-            dragMomentum={false}
-            onClick={() => setNotificationsOpen(true)}
-            className="fixed bottom-6 right-6 z-30 w-16 h-16 bg-gradient-to-br from-blue-600 to-blue-700 hover:from-blue-700 hover:to-blue-800 rounded-full flex items-center justify-center shadow-2xl transition-colors cursor-grab active:cursor-grabbing"
-          >
-            <motion.div
-              animate={
-                unreadCount > 0
-                  ? {
-                    rotate: [0, -15, 15, -15, 0],
-                  }
-                  : {}
-              }
-              transition={{
-                duration: 0.5,
-                repeat: unreadCount > 0 ? Infinity : 0,
-                repeatDelay: 3,
-              }}
-            >
-              <Bell className="w-6 h-6 text-white" />
-            </motion.div>
-            {unreadCount > 0 && (
-              <motion.div
-                initial={{ scale: 0 }}
-                animate={{ scale: 1 }}
-                className="absolute -top-1 -right-1"
-              >
-                <Badge className="w-6 h-6 flex items-center justify-center p-0 bg-red-500 text-white border-2 border-white shadow-lg">
-                  <motion.span
-                    animate={{ scale: [1, 1.2, 1] }}
-                    transition={{
-                      duration: 1,
-                      repeat: Infinity,
-                    }}
-                  >
-                    {unreadCount > 9 ? "9+" : unreadCount}
-                  </motion.span>
-                </Badge>
-              </motion.div>
-            )}
-          </motion.button>
-        )}
-      </AnimatePresence>
+      {/* Fondo fijo detrás de la barra de estado (hora, notch). Sin esto, al
+          scrollear el contenido pasa por debajo de la hora y queda ilegible.
+          Solo en pantallas con encabezado azul (el texto de la barra es
+          blanco); mide 0 donde no hay safe-area (navegador común). z-30: por
+          encima de los encabezados sticky (z-20) y por debajo de los paneles
+          laterales y diálogos (z-40/z-50), que manejan su propia barra. */}
+      {currentUser && ["home", "history", "newOrder", "orderDetail", "analytics", "production", "distribucion", "products", "categories", "productIngredients", "ingredients", "complaints", "productionAreas", "productionDashboard", "productionOrders"].includes(currentScreen) && (
+        <div
+          aria-hidden="true"
+          style={{
+            position: "fixed", top: 0, left: 0, right: 0, zIndex: 30,
+            height: "env(safe-area-inset-top)",
+            // Mismo degradado a 135° que los encabezados, dimensionado al alto
+            // típico de un encabezado (~250px): la franja muestra justo su
+            // parte superior y no se nota costura.
+            background: "linear-gradient(135deg, #0047BA 0%, #0078FF 100%)",
+            backgroundSize: "100% 250px",
+            backgroundRepeat: "no-repeat",
+            pointerEvents: "none",
+          }}
+        />
+      )}
 
       {/* Notifications Panel */}
       <NotificationsPanel
@@ -1744,6 +1692,7 @@ export default function App() {
         onMarkAllAsRead={handleMarkAllAsRead}
         onDelete={handleDeleteNotification}
         onNotificationClick={handleNotificationClick}
+        unreadCount={unreadCount}
       />
 
       {currentScreen === "login" && (
@@ -1764,7 +1713,9 @@ export default function App() {
               setCurrentScreen('newOrder');
             }
           }}
-          onViewProfile={() => setCurrentScreen("profile")}
+          onViewProfile={() => setPerfilAbierto(true)}
+          onOpenNotifications={() => setNotificationsOpen(true)}
+          unreadNotifications={unreadCount}
           onViewHistory={() => setCurrentScreen("history")}
           onGoToProduction={() => setCurrentScreen("production")}
           onGoToBakeryKDS={() => setCurrentScreen("bakeryKds")}
@@ -1776,9 +1727,10 @@ export default function App() {
           }}
           onManageProducts={
             currentUser.role === 'production' || currentUser.role === 'admin'
-              ? () => setCurrentScreen('products')
+              ? () => { setOrigenProductos('home'); setCurrentScreen('products'); }
               : undefined
           }
+          onUpdateOrderStatus={handleUpdateOrderStatus}
           pagination={ordersPagination}
           onPageChange={handlePageChange}
           isLoading={isPaginationLoading || isInitialOrdersLoading}
@@ -1808,6 +1760,7 @@ export default function App() {
             orders={orders}
             onBack={() => setCurrentScreen("home")}
             onUpdateOrderStatus={handleUpdateOrderStatus}
+            userRole={currentUser.role}
             accessToken={accessToken}
             lastSync={lastSync}
             pagination={ordersPagination}
@@ -1816,19 +1769,15 @@ export default function App() {
           />
         )}
 
-      {currentScreen === "profile" && currentUser && (
+      {currentUser && (
         <UserProfile
           user={currentUser}
-          onBack={() => {
-            // Navegación diferenciada por rol
-            if (currentUser.role === "dispatch") {
-              setCurrentScreen("production");
-            } else {
-              setCurrentScreen("home");
-            }
-          }}
+          isOpen={perfilAbierto}
+          onClose={() => setPerfilAbierto(false)}
           onLogout={handleLogout}
           onUpdateProfile={handleUpdateProfile}
+          notificacionesSilenciadas={silenciadas}
+          onCambiarNotificacionesSilenciadas={handleCambiarSilenciadas}
           onViewAnalytics={() => setCurrentScreen("analytics")}
           onViewDispatch={
             currentUser.role === "admin" ? () => setCurrentScreen("production") : undefined
@@ -1846,20 +1795,28 @@ export default function App() {
           pendingComplaintsCount={
             isProfileVerified && currentUser.role === "admin" ? pendingComplaintsCount : undefined
           }
-          onManageProducts={() => setCurrentScreen("products")}
+          onManageProducts={() => { setOrigenProductos("profile"); setCurrentScreen("products"); }}
           onManageProductionAreas={
             currentUser.role === "admin"
               ? () => setCurrentScreen("productionAreas")
               : undefined
           }
+          // Desde el panel, "volver" de estas dos pantallas tiene que
+          // reabrir el panel: se marca "profile" como origen explícito.
           onManageIngredients={
             currentUser.role === "admin" || currentUser.role === "production"
-              ? () => irAPantalla("ingredients")
+              ? () => {
+                  setPantallaAnterior("profile");
+                  setCurrentScreen("ingredients");
+                }
               : undefined
           }
           onManageProductIngredients={
             currentUser.role === "admin" || currentUser.role === "production"
-              ? () => irAPantalla("productIngredients")
+              ? () => {
+                  setPantallaAnterior("profile");
+                  setCurrentScreen("productIngredients");
+                }
               : undefined
           }
           accessToken={accessToken || undefined}
@@ -1912,13 +1869,7 @@ export default function App() {
         accessToken && (
           <ProductManagement
             accessToken={accessToken}
-            onBack={() => {
-              if (currentUser.role === "production") {
-                setCurrentScreen("home");
-              } else {
-                setCurrentScreen("profile");
-              }
-            }}
+            onBack={() => setCurrentScreen(origenProductos)}
             onManageCategories={() =>
               setCurrentScreen("categories")
             }
@@ -2017,7 +1968,9 @@ export default function App() {
 
       {currentScreen === "bakeryKds" &&
         currentUser &&
-        (currentUser.role === "pastry" || currentUser.role === "admin") && (
+        // Despacho también: el Inicio le muestra "Panel de pastelería" y sin
+        // este rol caía en una pantalla en blanco.
+        (currentUser.role === "pastry" || currentUser.role === "admin" || currentUser.role === "dispatch") && (
           <BakeryKDS
             orders={orders}
             onBack={() => setCurrentScreen("home")}
@@ -2046,6 +1999,13 @@ export default function App() {
             onRefresh={() => loadOrders(accessToken)}
           />
         )}
+
+      <ImpresionAutomatica
+        cola={colaImpresion}
+        alImprimir={(orderId) =>
+          setColaImpresion((cola) => cola.filter((o) => o.id !== orderId))
+        }
+      />
 
       <Toaster />
     </div>

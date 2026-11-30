@@ -26,10 +26,10 @@ import {
   AlertTriangle,
   Filter,
   Barcode,
-  Camera
+  Camera,
+  ChevronsUpDown
 } from 'lucide-react';
 import { toast } from 'sonner';
-import logo from '../assets/logo-icon.png';
 import { formatCLP, parseCLP, formatCLPInput } from '../utils/format';
 import { agruparPorPadre, idsDeCategoriaConHijas } from '../utils/categoryTree';
 import { ImageUpload } from './ImageUpload';
@@ -71,6 +71,22 @@ const emptyForm: ProductFormData = {
   productionAreaId: '',
   unlimitedStock: false,
   allowDecimal: false
+};
+
+const IOS_PM = {
+  fondo: '#F2F2F7',
+  texto: '#000000',
+  secundario: '#8E8E93',
+  separador: 'rgba(60, 60, 67, 0.18)',
+  relleno: 'rgba(118, 118, 128, 0.12)',
+  azul: '#007AFF',
+  rojo: '#FF3B30',
+};
+
+const botonRedondoPM: React.CSSProperties = {
+  width: 36, height: 36, borderRadius: 18, flexShrink: 0,
+  display: 'flex', alignItems: 'center', justifyContent: 'center',
+  background: 'rgba(255,255,255,0.18)', border: 'none', cursor: 'pointer',
 };
 
 export function ProductManagement({ accessToken, onBack, onManageCategories }: ProductManagementProps) {
@@ -314,6 +330,9 @@ export function ProductManagement({ accessToken, onBack, onManageCategories }: P
         if ('price' in productData && editingProduct.price !== productData.price) {
           businessAPI.getMembers(accessToken).then(({ members }) => {
             const promises = members
+              // A todos: cada uno decide en Mi cuenta → Notificaciones si quiere
+              // este aviso (por defecto solo los locales). El servidor no crea
+              // el aviso para quien lo tiene apagado y la app lo oculta.
               .filter(m => m.id !== currentUserId)
               .map(m => notificationsAPI.create(accessToken, {
                 title: 'Cambio de Precio',
@@ -339,6 +358,7 @@ export function ProductManagement({ accessToken, onBack, onManageCategories }: P
         // Notify creation
         businessAPI.getMembers(accessToken).then(({ members }) => {
           const promises = members
+            // A todos; cada uno decide si lo recibe (ver cambio de precio, arriba).
             .filter(m => m.id !== currentUserId)
             .map(m => notificationsAPI.create(accessToken, {
               title: 'Nuevo Producto',
@@ -366,9 +386,13 @@ export function ProductManagement({ accessToken, onBack, onManageCategories }: P
     if (!isDeleting) return;
 
     try {
-      await productsAPI.delete(accessToken, isDeleting.id);
+      const result = await productsAPI.delete(accessToken, isDeleting.id);
       setProducts(products.filter(p => p.id !== isDeleting.id));
-      toast.success('Producto eliminado exitosamente');
+      toast.success(
+        result?.archived
+          ? 'Producto eliminado del catálogo (su historial de pedidos se conserva)'
+          : 'Producto eliminado exitosamente'
+      );
 
       // Si el borrado se disparó desde el diálogo de edición, hay que cerrarlo:
       // si no, queda un formulario abierto sobre un producto que ya no existe y
@@ -507,10 +531,14 @@ export function ProductManagement({ accessToken, onBack, onManageCategories }: P
     ? products
     : products.filter(p => !!p.categoryId && idsDelFiltro.has(p.categoryId));
 
+  // Bajo = sobre 0 pero en o bajo su mínimo (10 si no tiene uno cargado, igual
+  // que Distribuidora). Antes era `stock < 10` fijo e incluía los agotados, así
+  // que un producto sin stock contaba dos veces.
+  const conStock = (p: Product) => !p.unlimitedStock && p.stock !== -1;
   const stats = {
     total: productosDeLaCategoria.length,
-    lowStock: productosDeLaCategoria.filter(p => !p.unlimitedStock && p.stock !== -1 && p.stock < 10).length,
-    outOfStock: productosDeLaCategoria.filter(p => !p.unlimitedStock && p.stock === 0).length,
+    lowStock: productosDeLaCategoria.filter(p => conStock(p) && p.stock > 0 && p.stock <= (p.minStock ?? 10)).length,
+    outOfStock: productosDeLaCategoria.filter(p => conStock(p) && p.stock <= 0).length,
     totalValue: productosDeLaCategoria.reduce((sum, p) => sum + (p.price * (p.unlimitedStock || p.stock === -1 ? 0 : p.stock)), 0)
   };
 
@@ -528,460 +556,196 @@ export function ProductManagement({ accessToken, onBack, onManageCategories }: P
   );
 
   return (
-    <div
-      className="min-h-screen relative overflow-hidden"
-      style={{ background: 'linear-gradient(135deg, #EAF2FF 0%, #CFE0FF 100%)' }}
-    >
-      {/* Decorative background */}
-      <div className="absolute inset-0 overflow-hidden pointer-events-none">
-        <motion.div
-          className="absolute top-0 right-0 w-96 h-96 bg-blue-200/20 rounded-full blur-3xl"
-          animate={{
-            scale: [1, 1.2, 1],
-            opacity: [0.3, 0.5, 0.3]
-          }}
-          transition={{ duration: 8, repeat: Infinity }}
-        />
-        <motion.div
-          className="absolute bottom-0 left-0 w-96 h-96 bg-yellow-200/20 rounded-full blur-3xl"
-          animate={{
-            scale: [1.2, 1, 1.2],
-            opacity: [0.2, 0.4, 0.2]
-          }}
-          transition={{ duration: 10, repeat: Infinity }}
-        />
-      </div>
-
-      {/* Header */}
-      <div
-        className="relative z-10 shadow-2xl"
-        style={{
-          background: 'linear-gradient(135deg, #0047BA 0%, #0078FF 100%)',
-          borderBottom: '3px solid #FFD43B',
-          paddingTop: 'max(env(safe-area-inset-top), 20px)'
-        }}
-      >
-        <div className="max-w-7xl mx-auto px-6 py-6">
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6">
-            <div className="flex items-center gap-4">
-              <motion.button
-                onClick={onBack}
-                whileHover={{ scale: 1.1, x: -4 }}
-                whileTap={{ scale: 0.95 }}
-                className="w-11 h-11 flex items-center justify-center rounded-full"
-                style={{
-                  background: 'rgba(255, 255, 255, 0.15)',
-                  backdropFilter: 'blur(10px)',
-                  border: '1px solid rgba(255, 255, 255, 0.2)'
-                }}
-              >
-                <ArrowLeft className="w-5 h-5 text-white" />
-              </motion.button>
-
-              <div className="flex items-center gap-3">
-                <motion.div
-                  whileHover={{ rotate: [0, -10, 10, -10, 0] }}
-                  transition={{ duration: 0.5 }}
-                >
-                  <img
-                    src={logo}
-                    alt="La Oca Logo"
-                    className="w-12 h-12 object-contain relative z-10"
-                    style={{ imageRendering: 'crisp-edges' }}
-                  />
-                </motion.div>
-                <div>
-                  <h1 className="text-white tracking-wide flex items-center gap-2" style={{ fontSize: '24px', fontWeight: 600 }}>
-                    <Package className="w-6 h-6" />
-                    Gestión de Productos
-                  </h1>
-                  <p className="text-blue-100 text-sm">
-                    Administra el catálogo de productos
-                  </p>
-                </div>
-              </div>
+    <div className="min-h-screen" style={{ background: IOS_PM.fondo }}>
+      {/* Encabezado */}
+      <div style={{ background: 'linear-gradient(135deg, #0047BA 0%, #0078FF 100%)', paddingTop: 'max(env(safe-area-inset-top), 16px)' }}>
+        <div className="max-w-7xl mx-auto" style={{ padding: '8px 16px 14px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+            <button type="button" onClick={onBack} aria-label="Volver" style={botonRedondoPM}>
+              <ArrowLeft style={{ width: 20, height: 20, color: '#fff' }} />
+            </button>
+            <div className="min-w-0 flex-1">
+              <h1 className="truncate" style={{ color: '#fff', fontSize: 20, fontWeight: 700, lineHeight: 1.2 }}>Productos</h1>
+              <p className="truncate" style={{ color: 'rgba(255,255,255,0.75)', fontSize: 13 }}>
+                {loading ? 'Cargando catálogo…' : `${products.length} en el catálogo`}
+              </p>
             </div>
-
-            <div className="grid grid-cols-2 sm:flex gap-2 w-full md:w-auto mt-2 md:mt-0">
-              <motion.button
-                onClick={onManageCategories}
-                whileHover={{ scale: 1.05 }}
-                whileTap={{ scale: 0.95 }}
-                className="w-full px-2 sm:px-4 py-2.5 rounded-xl flex items-center justify-center gap-1 sm:gap-2 text-xs sm:text-sm font-medium"
-                style={{
-                  background: 'rgba(255, 255, 255, 0.15)',
-                  backdropFilter: 'blur(10px)',
-                  border: '1px solid rgba(255, 255, 255, 0.3)',
-                  color: 'white'
-                }}
-              >
-                <Folder className="w-4 h-4 shrink-0" />
-                <span className="truncate">Categorías</span>
-              </motion.button>
-
-              <motion.button
-                onClick={() => handleOpenDialog()}
-                whileHover={{ scale: 1.05 }}
-                whileTap={{ scale: 0.95 }}
-                className="w-full px-2 sm:px-4 py-2.5 rounded-xl flex items-center justify-center gap-1 sm:gap-2 shadow-lg text-xs sm:text-sm font-semibold"
-                style={{
-                  background: 'linear-gradient(90deg, #FFD43B 0%, #FFC700 100%)',
-                  color: '#0047BA'
-                }}
-              >
-                <Plus className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" />
-                <span className="truncate">Nuevo Producto</span>
-              </motion.button>
-            </div>
+            <button type="button" onClick={onManageCategories} aria-label="Categorías" style={botonRedondoPM}>
+              <Folder style={{ width: 18, height: 18, color: '#fff' }} />
+            </button>
+            <button type="button" onClick={() => handleOpenDialog()} aria-label="Nuevo producto" style={{ ...botonRedondoPM, background: '#fff' }}>
+              <Plus style={{ width: 20, height: 20, color: '#0047BA' }} />
+            </button>
           </div>
 
-          {/* Stats */}
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-            <motion.div
-              className="p-4 rounded-xl backdrop-blur-md"
-              style={{
-                background: 'rgba(255, 255, 255, 0.15)',
-                border: '1px solid rgba(255, 255, 255, 0.2)'
-              }}
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.1 }}
+          <div style={{ position: 'relative', marginTop: 12 }}>
+            <Search style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', width: 16, height: 16, color: 'rgba(255,255,255,0.75)' }} />
+            <input
+              type="search"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Buscar por nombre o SKU"
+              className="buscador-sobre-azul"
+              style={{ width: '100%', height: 36, borderRadius: 10, border: 'none', outline: 'none', background: 'rgba(255,255,255,0.18)', color: '#fff', fontSize: 16, padding: '0 40px 0 34px' }}
+            />
+            <button
+              type="button"
+              onClick={() => setSearchScannerOpen(true)}
+              aria-label="Buscar escaneando un código de barras"
+              style={{ position: 'absolute', right: 4, top: '50%', transform: 'translateY(-50%)', width: 30, height: 30, borderRadius: 8, border: 'none', background: 'transparent', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
             >
-              <div className="flex items-center gap-2 mb-1">
-                <Package className="w-4 h-4 text-blue-100" />
-                <span className="text-xs text-blue-100">Total Productos</span>
-              </div>
-              <p className="text-white" style={{ fontSize: '24px', fontWeight: 600 }}>
-                {stats.total}
-              </p>
-            </motion.div>
-
-            <motion.div
-              className="p-4 rounded-xl backdrop-blur-md"
-              style={{
-                background: 'rgba(255, 212, 59, 0.2)',
-                border: '1px solid rgba(255, 212, 59, 0.3)'
-              }}
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.15 }}
-            >
-              <div className="flex items-center gap-2 mb-1">
-                <BoxIcon className="w-4 h-4 text-yellow-200" />
-                <span className="text-xs text-yellow-100">Stock Bajo</span>
-              </div>
-              <p className="text-white" style={{ fontSize: '24px', fontWeight: 600 }}>
-                {stats.lowStock}
-              </p>
-            </motion.div>
-
-            <motion.div
-              className="p-4 rounded-xl backdrop-blur-md"
-              style={{
-                background: 'rgba(239, 68, 68, 0.2)',
-                border: '1px solid rgba(239, 68, 68, 0.3)'
-              }}
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.2 }}
-            >
-              <div className="flex items-center gap-2 mb-1">
-                <Trash2 className="w-4 h-4 text-red-200" />
-                <span className="text-xs text-red-100">Sin Stock</span>
-              </div>
-              <p className="text-white" style={{ fontSize: '24px', fontWeight: 600 }}>
-                {stats.outOfStock}
-              </p>
-            </motion.div>
-
-            <motion.div
-              className="p-4 rounded-xl backdrop-blur-md"
-              style={{
-                background: 'rgba(16, 185, 129, 0.2)',
-                border: '1px solid rgba(16, 185, 129, 0.3)'
-              }}
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.25 }}
-            >
-              <div className="flex items-center gap-2 mb-1">
-                <DollarSign className="w-4 h-4 text-green-200" />
-                <span className="text-xs text-green-100">Valor Total</span>
-              </div>
-              <p className="text-white" style={{ fontSize: '20px', fontWeight: 600 }}>
-                {formatCLP(stats.totalValue)}
-              </p>
-            </motion.div>
+              <Camera style={{ width: 18, height: 18, color: '#fff' }} />
+            </button>
           </div>
         </div>
       </div>
 
-      <div className="max-w-7xl mx-auto px-6 py-6 space-y-5 relative z-10">
-        {/* Search */}
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.2 }}
-        >
-          <Card
-            className="border-2 shadow-lg"
-            style={{ borderRadius: '16px', borderColor: '#E0EDFF' }}
-          >
-            <CardContent className="p-4 flex flex-col sm:flex-row gap-3">
-              <div className="relative flex-1">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
-                <Input
-                  placeholder="Buscar por nombre, SKU, descripción o categoría..."
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  className="pl-11 pr-11 h-11 bg-white border-[#CBD5E1]"
-                  style={{ borderRadius: '10px' }}
-                />
-                <button
-                  type="button"
-                  onClick={() => setSearchScannerOpen(true)}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 rounded-md text-gray-400 hover:text-[#2563EB] hover:bg-blue-50 transition-colors"
-                  aria-label="Buscar escaneando un código de barras"
-                >
-                  <Camera className="w-5 h-5" />
-                </button>
+      <div className="max-w-7xl mx-auto" style={{ padding: '16px 16px max(env(safe-area-inset-bottom), 32px)' }}>
+        {/* Resumen de la categoría elegida + selector de categoría. Los números
+            siguen al filtro de categoría (no al buscador), como antes. */}
+        <div style={{ background: '#fff', borderRadius: 12, overflow: 'hidden', marginBottom: 20 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', padding: '12px 0' }}>
+            {[
+              { titulo: 'Productos', valor: stats.total, color: IOS_PM.texto },
+              { titulo: 'Stock bajo', valor: stats.lowStock, color: stats.lowStock ? '#C93400' : IOS_PM.texto },
+              { titulo: 'Sin stock', valor: stats.outOfStock, color: stats.outOfStock ? IOS_PM.rojo : IOS_PM.texto },
+            ].map((m, i) => (
+              <div key={m.titulo} style={{ textAlign: 'center', borderLeft: i ? `0.5px solid ${IOS_PM.separador}` : undefined }}>
+                <p style={{ fontSize: 22, fontWeight: 700, color: m.color, fontVariantNumeric: 'tabular-nums' }}>{loading ? '—' : m.valor}</p>
+                <p style={{ fontSize: 12, color: IOS_PM.secundario }}>{m.titulo}</p>
               </div>
-              {/* `sm:w-auto` y `sm:shrink-0` no existen en el CSS precompilado
-                  (verificado: 0 matches), así que no se puede alternar el ancho
-                  por breakpoint con clases ni con `style` (los estilos inline de
-                  React no soportan media queries). En su lugar se usa el
-                  comportamiento por defecto del flex: el contenedor no fija
-                  "align-items", así que su valor inicial "stretch" ya estira
-                  este div a lo ancho completo cuando el layout es columna
-                  (celular, "flex-col") y "shrink-0" evita que se comprima
-                  cuando el layout es fila (escritorio, "sm:flex-row") — el
-                  mismo resultado que buscaba "w-full sm:w-auto sm:shrink-0". */}
-              <div className="shrink-0">
-                <Select value={selectedCategoryFilter} onValueChange={setSelectedCategoryFilter}>
-                  {/* El ancho va inline y no por `w-[...]`: las clases de valor
-                      arbitrario no existen en el CSS precompilado de este proyecto.
-                      Las que había acá antes (w-[130px] sm:w-[180px]) no hacían nada. */}
-                  <SelectTrigger
-                    className="h-11 bg-white border-[#CBD5E1] w-full"
-                    style={{ borderRadius: '10px', minWidth: '190px' }}
-                  >
-                    <div className="flex items-center gap-2 text-gray-600 overflow-hidden">
-                      <Filter className="w-4 h-4 shrink-0" />
-                      {/* "Categoría" no se trunca nunca: es lo que le dice al
-                          usuario qué hace este control. Se trunca solo el valor. */}
-                      <span className="font-medium text-sm shrink-0">Categoría</span>
-                      <span className="text-sm truncate">· {nombreDelFiltro}</span>
-                    </div>
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="all">Todas las categorías</SelectItem>
-                    {agruparPorPadre(categories).map(({ categoria, hijas }) => (
-                      <SelectGroup key={categoria.id}>
-                        <SelectItem value={categoria.id}>{categoria.name}</SelectItem>
-                        {hijas.map((hija) => (
-                          <SelectItem key={hija.id} value={hija.id} style={{ paddingLeft: '2.25rem' }}>
-                            {hija.name}
-                          </SelectItem>
-                        ))}
-                      </SelectGroup>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            </CardContent>
-          </Card>
-        </motion.div>
+            ))}
+          </div>
+          <div style={{ height: 0.5, background: IOS_PM.separador, marginLeft: 16 }} />
+          <label className="fila-ios" style={{ position: 'relative', display: 'flex', alignItems: 'center', gap: 8, minHeight: 46, padding: '0 16px', cursor: 'pointer' }}>
+            <span style={{ fontSize: 16, color: IOS_PM.texto }}>Categoría</span>
+            <span className="truncate" style={{ flex: 1, textAlign: 'right', fontSize: 15, color: IOS_PM.secundario }}>{nombreDelFiltro}</span>
+            <ChevronsUpDown style={{ width: 15, height: 15, color: IOS_PM.secundario, flexShrink: 0 }} />
+            <select
+              value={selectedCategoryFilter}
+              onChange={(e) => setSelectedCategoryFilter(e.target.value)}
+              aria-label="Categoría"
+              style={{ position: 'absolute', inset: 0, opacity: 0, fontSize: 16 }}
+            >
+              <option value="all">Todas las categorías</option>
+              {agruparPorPadre(categories).map(({ categoria, hijas }) => (
+                <optgroup key={categoria.id} label={categoria.name}>
+                  <option value={categoria.id}>{categoria.name} (todo)</option>
+                  {hijas.map((hija) => <option key={hija.id} value={hija.id}>{hija.name}</option>)}
+                </optgroup>
+              ))}
+            </select>
+          </label>
+          <div style={{ height: 0.5, background: IOS_PM.separador, marginLeft: 16 }} />
+          <div style={{ display: 'flex', alignItems: 'center', minHeight: 44, padding: '0 16px' }}>
+            <span style={{ flex: 1, fontSize: 16, color: IOS_PM.texto }}>Valor en stock</span>
+            <span style={{ fontSize: 15, color: IOS_PM.secundario, fontVariantNumeric: 'tabular-nums' }}>{loading ? '—' : formatCLP(stats.totalValue)}</span>
+          </div>
+        </div>
 
-        {/* Products Grid */}
         {loading ? (
-          <div className="flex items-center justify-center py-20">
-            <div className="text-center">
-              <div className="w-16 h-16 border-4 border-blue-600 border-t-transparent rounded-full animate-spin mx-auto mb-4"></div>
-              <p className="text-gray-600">Cargando productos...</p>
-            </div>
+          <div style={{ display: 'flex', justifyContent: 'center', padding: 40 }}>
+            <div className="animate-spin" style={{ width: 24, height: 24, borderRadius: 12, border: '2.5px solid #C7C7CC', borderTopColor: 'transparent' }} />
           </div>
         ) : filteredProducts.length === 0 ? (
-          <motion.div
-            initial={{ opacity: 0, scale: 0.95 }}
-            animate={{ opacity: 1, scale: 1 }}
-            transition={{ delay: 0.3 }}
-          >
-            <Card
-              className="border-2 border-dashed"
-              style={{ borderRadius: '16px', borderColor: '#CBD5E1' }}
-            >
-              <CardContent className="p-16 text-center">
-                <div
-                  className="w-20 h-20 mx-auto mb-5 rounded-full flex items-center justify-center"
-                  style={{ background: 'linear-gradient(135deg, #EFF6FF 0%, #DBEAFE 100%)' }}
-                >
-                  <Package className="w-10 h-10 text-blue-300" />
-                </div>
-                <p className="text-gray-600 mb-2" style={{ fontSize: '16px', fontWeight: 500 }}>
-                  {hayFiltroActivo ? 'No se encontraron productos' : 'No hay productos aún'}
-                </p>
-                <p className="text-gray-400 text-sm mb-4">
-                  {hayFiltroActivo ? 'Intenta con otra búsqueda o categoría' : 'Crea tu primer producto para comenzar'}
-                </p>
-                {!hayFiltroActivo && (
-                  <Button
-                    onClick={() => handleOpenDialog()}
-                    className="mt-2"
-                    style={{
-                      background: 'linear-gradient(90deg, #0059FF 0%, #004BCE 100%)',
-                      color: 'white'
-                    }}
-                  >
-                    <Plus className="w-4 h-4 mr-2" />
-                    Crear Producto
-                  </Button>
-                )}
-              </CardContent>
-            </Card>
-          </motion.div>
+          <div style={{ background: '#fff', borderRadius: 12, padding: '40px 16px', textAlign: 'center' }}>
+            <Package style={{ width: 36, height: 36, color: '#C7C7CC', margin: '0 auto 10px' }} />
+            <p style={{ fontSize: 16, fontWeight: 600, color: IOS_PM.texto }}>
+              {hayFiltroActivo ? 'No se encontraron productos' : 'No hay productos aún'}
+            </p>
+            <p style={{ fontSize: 14, color: IOS_PM.secundario, marginTop: 2 }}>
+              {hayFiltroActivo ? 'Prueba con otra búsqueda o categoría' : 'Crea tu primer producto para comenzar'}
+            </p>
+            {!hayFiltroActivo && (
+              <button type="button" onClick={() => handleOpenDialog()} style={{ marginTop: 14, height: 40, padding: '0 18px', borderRadius: 10, border: 'none', background: IOS_PM.azul, color: '#fff', fontSize: 15, fontWeight: 600 }}>
+                Crear producto
+              </button>
+            )}
+          </div>
         ) : (
           <>
-          {/* Estilo local para el desktop grande: subir tamaño de imagen/texto y mostrar
-              el botón de Stock solo desde 1024px necesita reglas @media que Tailwind no
-              tiene precompiladas acá (ver nota más abajo sobre clases arbitrarias que no
-              existen). Estas propiedades quedan TODAS acá adentro (no en `style` inline
-              del elemento): un `style` inline le gana en especificidad a cualquier clase
-              externa, así que si la altura o el tamaño de fuente quedaran mitad en
-              `style` y mitad acá, la regla de acá nunca se aplicaría. */}
-          <style>{`
-            .tarjeta-producto-img { height: 112px; }
-            .tarjeta-producto-nombre { font-size: 12px; font-weight: 600; min-height: 30px; }
-            .tarjeta-producto-precio { font-size: 13px; font-weight: 700; }
-            .tarjeta-producto-stock-btn { display: none; }
-            @media (min-width: 1024px) {
-              .tarjeta-producto-img { height: 220px; }
-              .tarjeta-producto-nombre { font-size: 15px; min-height: 38px; }
-              .tarjeta-producto-precio { font-size: 18px; }
-              .tarjeta-producto-stock-btn { display: inline-flex; }
-            }
-          `}</style>
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-4 gap-3">
-            {filteredProducts.map((product, index) => {
-              const esIlimitado = product.unlimitedStock || product.stock === -1;
-              const colorEstado = esIlimitado ? '#6B7280'
-                : product.stock === 0 ? '#EF4444'
-                : product.stock < 10 ? '#F59E0B'
-                : '#10B981';
-
-              return (
-                <motion.div
-                  key={product.id}
-                  initial={{ opacity: 0, scale: 0.9 }}
-                  animate={{ opacity: 1, scale: 1 }}
-                  // El delay se acota: con 249 productos, escalonar cada uno
-                  // dejaría los últimos apareciendo más de 10 segundos después.
-                  transition={{ delay: Math.min(index * 0.02, 0.4) }}
-                >
-                  {/* Todo el cuadrado abre la ficha de solo lectura: los tres botones
-                      que había antes no entran en ~150px de ancho, así que Editar,
-                      Ajustar Stock y Eliminar viven ahora dentro de esa ficha. */}
-                  {/* La tarjeta reemplazó a tres botones (Editar/Ajustar Stock/Eliminar)
-                      que eran focuseables por naturaleza. Como ahora es la ÚNICA forma
-                      de llegar a esas acciones, necesita comportarse como un botón real
-                      para teclado y lectores de pantalla: rol, foco y activación con
-                      Enter/Espacio (el div no los da gratis). */}
-                  <Card
-                    onClick={() => setDetalleProduct(product)}
+            <p style={{ fontSize: 13, color: IOS_PM.secundario, textTransform: 'uppercase', letterSpacing: '0.02em', padding: '0 16px 6px' }}>
+              {filteredProducts.length === products.length ? `${filteredProducts.length} productos` : `${filteredProducts.length} de ${products.length} productos`}
+            </p>
+            {/* Desde 1024px la imagen y el texto crecen y aparece el botón de
+                Stock: necesita @media, que el Tailwind precompilado no trae. */}
+            <style>{`
+              .tarjeta-producto-stock-btn { display: none; }
+              @media (min-width: 1024px) {
+                .tarjeta-producto-stock-btn { display: flex; }
+              }
+            `}</style>
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-4" style={{ gap: 10 }}>
+              {filteredProducts.map((product) => {
+                const esIlimitado = product.unlimitedStock || product.stock === -1;
+                const minimo = product.minStock ?? 10;
+                const estado = esIlimitado ? 'ilimitado' : product.stock <= 0 ? 'agotado' : product.stock <= minimo ? 'bajo' : 'ok';
+                const colorEstado = estado === 'agotado' ? IOS_PM.rojo : estado === 'bajo' ? '#FF9500' : estado === 'ok' ? '#34C759' : IOS_PM.secundario;
+                const textoStock = esIlimitado ? 'Sin límite' : product.stock <= 0 ? 'Sin stock' : `${product.stock.toLocaleString('es-CL', { maximumFractionDigits: 2 })} en stock`;
+                return (
+                  // Toda la tarjeta abre la ficha (editar, ajustar stock y archivar
+                  // viven ahí). Botón real para teclado y lectores de pantalla.
+                  <div
+                    key={product.id}
                     role="button"
                     tabIndex={0}
+                    onClick={() => setDetalleProduct(product)}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter' || e.key === ' ') {
                         e.preventDefault();
                         setDetalleProduct(product);
                       }
                     }}
-                    className="border-2 hover:shadow-lg transition-all cursor-pointer h-full overflow-hidden"
-                    style={{
-                      borderRadius: '12px',
-                      borderTopWidth: '3px',
-                      borderTopColor: colorEstado,
-                      borderLeftColor: '#E0EDFF',
-                      borderRightColor: '#E0EDFF',
-                      borderBottomColor: '#E0EDFF'
-                    }}
+                    className="fila-ios"
+                    style={{ background: '#fff', borderRadius: 12, overflow: 'hidden', cursor: 'pointer', display: 'flex', flexDirection: 'column' }}
                   >
-                    <CardContent className="p-2">
-                      {/* Altura fija y no `aspect-square`: esa clase NO existe en el
-                          CSS precompilado de este proyecto y no haría nada. */}
-                      {/* El fondo va inline: `bg-gray-100/50` (la que usaba la
-                          tarjeta vieja) NO existe en el CSS y nunca se aplicó. */}
-                      <div
-                        className="tarjeta-producto-img w-full rounded-lg mb-1 overflow-hidden flex items-center justify-center"
-                        style={{ background: 'rgba(243, 244, 246, 0.5)' }}
-                      >
-                        {product.imageUrl ? (
-                          <img
-                            src={product.imageUrl}
-                            alt={product.name}
-                            className="w-full h-full object-contain"
-                          />
-                        ) : (
-                          <Package className="w-8 h-8 text-blue-300" />
-                        )}
-                      </div>
-
-                      <h3 className="tarjeta-producto-nombre text-[#0047BA] line-clamp-2 leading-tight mb-1">
+                    {/* Cuadrado que la foto llena (cover): con contain, cada foto dejaba
+                        franjas grises distintas según su forma y la grilla se veía despareja. */}
+                    <div style={{ width: '100%', aspectRatio: '1 / 1', background: '#F2F2F7', display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
+                      {product.imageUrl ? (
+                        <img src={product.imageUrl} alt={product.name} loading="lazy" style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
+                      ) : (
+                        <Package style={{ width: 30, height: 30, color: '#C7C7CC' }} />
+                      )}
+                    </div>
+                    <div style={{ padding: '8px 10px 10px', display: 'flex', flexDirection: 'column', flex: 1 }}>
+                      <p style={{ fontSize: 13, fontWeight: 600, color: IOS_PM.texto, lineHeight: 1.25, minHeight: 32, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
                         {product.name}
-                      </h3>
-
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="tarjeta-producto-precio text-[#0047BA]">
-                          {formatCLP(product.price)}
-                        </span>
-                        {/* La etiqueta "Stock" va separada del número y en gris: sin ella,
-                            un número de 10px pelado no se leía como stock a simple vista.
-                            El número sube a text-xs (12px) para que se note más.
-                            No se muestra la etiqueta cuando el texto ya es "Sin stock":
-                            la palabra "stock" ya está ahí, y "Stock Sin stock" se lee mal. */}
-                        <span className="flex items-center gap-1 shrink-0 whitespace-nowrap">
-                          {!(!esIlimitado && product.stock === 0) && (
-                            <span className="text-[10px] text-gray-500">Stock</span>
-                          )}
-                          <span
-                            className="text-xs font-medium truncate"
-                            style={{ color: colorEstado }}
-                          >
-                            {esIlimitado ? '∞' : product.stock === 0 ? 'Sin stock' : product.stock}
-                          </span>
-                        </span>
-                      </div>
-
-                      {/* Solo visible desde 1024px (ver .tarjeta-producto-stock-btn más
-                          arriba): en celular el cuadrado sigue chico a propósito, y
-                          Ajustar Stock ya está a un toque de distancia dentro de la
-                          ficha de solo lectura (ver ProductDetailDialog).
-                          `stopPropagation` es obligatorio: el botón vive adentro de la
-                          tarjeta clickeable que abre esa ficha, y sin esto un click acá
-                          abriría los dos diálogos a la vez. */}
+                      </p>
+                      <p style={{ fontSize: 16, fontWeight: 700, color: IOS_PM.texto, marginTop: 4, fontVariantNumeric: 'tabular-nums' }}>
+                        {formatCLP(product.price)}
+                      </p>
+                      <p style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 12, color: estado === 'agotado' ? IOS_PM.rojo : IOS_PM.secundario, marginTop: 2 }}>
+                        <span style={{ width: 6, height: 6, borderRadius: 3, background: colorEstado, flexShrink: 0 }} />
+                        {textoStock}
+                      </p>
                       {!esIlimitado && (
                         <button
                           type="button"
                           onClick={(e) => {
+                            // Sin esto el click también abriría la ficha.
                             e.stopPropagation();
                             setStockProduct(product);
                           }}
-                          className="tarjeta-producto-stock-btn w-full items-center justify-center gap-1 mt-2 py-1 rounded-md border-[#0059FF] text-[#0059FF] hover:bg-blue-50 text-xs"
+                          className="tarjeta-producto-stock-btn"
+                          style={{ marginTop: 8, height: 30, borderRadius: 8, border: 'none', background: IOS_PM.relleno, color: IOS_PM.azul, fontSize: 13, fontWeight: 600, alignItems: 'center', justifyContent: 'center', gap: 6 }}
                         >
-                          <BoxIcon className="w-4 h-4" />
-                          Stock
+                          <BoxIcon style={{ width: 15, height: 15 }} />
+                          Ajustar stock
                         </button>
                       )}
-                    </CardContent>
-                  </Card>
-                </motion.div>
-              );
-            })}
-          </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
           </>
         )}
       </div>
 
-      {/* Create/Edit Dialog */}
+      {/* Create/Edit Dialog — hoja estilo Ajustes de iOS: Cancelar / título /
+          Guardar arriba y secciones agrupadas. Se mantiene el Dialog de Radix por
+          el manejo de foco (ver onCloseAutoFocus). */}
       <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
         {/* Radix, al desmontar el diálogo, devuelve el foco al elemento que lo abrió: la
             tarjeta de la grilla. Cuando salimos por "Configurar receta" eso ocurre ~200ms
@@ -989,56 +753,77 @@ export function ProductManagement({ accessToken, onBack, onManageCategories }: P
             usuario queda tecleando sobre una grilla que no ve, donde Enter abre el diálogo
             de OTRO producto y se lleva puesto lo que estaba editando sin guardar. */}
         <DialogContent
-          className="max-w-2xl max-h-[90vh] overflow-y-auto"
+          className="hoja-ios"
           onCloseAutoFocus={(e) => e.preventDefault()}
+          style={{
+            top: 'auto', bottom: 0, left: 0, right: 0, translate: 'none', margin: '0 auto',
+            width: '100%', maxWidth: 640, height: '94dvh', padding: 0, gap: 0, border: 'none',
+            borderRadius: '14px 14px 0 0', background: IOS_PM.fondo, display: 'flex', flexDirection: 'column',
+          }}
         >
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              {editingProduct ? <Edit className="w-5 h-5" /> : <Plus className="w-5 h-5" />}
-              {editingProduct ? 'Editar Producto' : 'Crear Nuevo Producto'}
-            </DialogTitle>
-            <DialogDescription>
-              {editingProduct
-                ? 'Actualiza la información del producto'
-                : 'Completa los datos del nuevo producto'}
+          <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
+            {/* Barra superior */}
+            <div style={{ display: 'flex', alignItems: 'center', padding: '14px 16px 10px', gap: 8 }}>
+              <button type="button" onClick={handleCloseDialog} disabled={submitting} style={{ ...textoBoton, flex: 1, textAlign: 'left' }}>
+                Cancelar
+              </button>
+              <DialogTitle style={{ fontSize: 17, fontWeight: 600, color: IOS_PM.texto, textAlign: 'center', flex: 2 }} className="truncate">
+                {editingProduct ? 'Editar producto' : 'Nuevo producto'}
+              </DialogTitle>
+              <button type="submit" disabled={submitting} style={{ ...textoBoton, flex: 1, textAlign: 'right', fontWeight: 600, display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 6 }}>
+                {submitting && <span className="animate-spin" style={{ width: 14, height: 14, borderRadius: 7, border: '2px solid #C7C7CC', borderTopColor: 'transparent' }} />}
+                {submitting ? 'Guardando' : editingProduct ? 'Guardar' : 'Crear'}
+              </button>
+            </div>
+            <DialogDescription className="sr-only">
+              {editingProduct ? 'Actualiza la información del producto' : 'Completa los datos del nuevo producto'}
             </DialogDescription>
-          </DialogHeader>
 
-          <form onSubmit={handleSubmit} className="space-y-4 py-4">
-            <div className="grid grid-cols-2 gap-4">
-              <div className="col-span-2">
+            <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '6px 16px max(env(safe-area-inset-bottom), 24px)' }}>
+              {/* Foto */}
+              <SeccionPM>
+                <ImageUpload
+                  value={formData.imageUrl}
+                  onChange={(url) => setFormData({ ...formData, imageUrl: url })}
+                  label="Foto del producto"
+                  accessToken={accessToken}
+                />
+              </SeccionPM>
+
+              {/* Nombre */}
+              <SeccionPM titulo="Nombre">
                 {editingProduct ? (
-                  <>
-                    <Label htmlFor="name">Nombre del Producto *</Label>
-                    <Input
+                  <FilaPM>
+                    <input
                       id="name"
+                      aria-label="Nombre del producto"
                       value={formData.name}
                       onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                      placeholder="Ej: Cajas de Cartón Premium"
+                      placeholder="Nombre del producto"
                       required
+                      style={{ ...inputPM, textAlign: 'left' }}
                     />
-                  </>
+                  </FilaPM>
                 ) : (
-                  <ProductNameFields
-                    value={nameParts}
-                    onChange={(partes) => {
-                      setNameParts(partes);
-                      // formData.name queda siempre igual al nombre compuesto, así
-                      // la validación y el payload de handleSubmit no cambian nada.
-                      setFormData(f => ({ ...f, name: componerNombre(partes) }));
-                    }}
-                    productosExistentes={products}
-                  />
+                  <div style={{ padding: 16 }}>
+                    <ProductNameFields
+                      value={nameParts}
+                      onChange={(partes) => {
+                        setNameParts(partes);
+                        // formData.name queda siempre igual al nombre compuesto, así
+                        // la validación y el payload de handleSubmit no cambian nada.
+                        setFormData(f => ({ ...f, name: componerNombre(partes) }));
+                      }}
+                      productosExistentes={products}
+                    />
+                  </div>
                 )}
-              </div>
+              </SeccionPM>
 
-              <div className="col-span-2">
-                <Label htmlFor="sku" className="flex items-center gap-2">
-                  <Barcode className="w-4 h-4 text-gray-500" />
-                  SKU / Código de barras
-                </Label>
-                <div className="relative">
-                  <Input
+              {/* Código y descripción */}
+              <SeccionPM pie="El código es opcional. Puedes escanearlo con la pistola lectora o con la cámara.">
+                <FilaPM etiqueta="Código" htmlFor="sku" separador>
+                  <input
                     id="sku"
                     value={formData.sku}
                     onChange={(e) => setFormData({ ...formData, sku: e.target.value })}
@@ -1047,331 +832,224 @@ export function ProductManagement({ accessToken, onBack, onManageCategories }: P
                       // escanear dentro del form dispararía un submit prematuro.
                       if (e.key === 'Enter') e.preventDefault();
                     }}
-                    placeholder="Ej: 7801234567890"
+                    placeholder="Sin código"
                     inputMode="numeric"
-                    className="pr-11"
                     autoComplete="off"
+                    style={inputPM}
                   />
                   <button
                     type="button"
                     onClick={() => setFormScannerOpen(true)}
-                    className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 rounded-md text-gray-400 hover:text-[#2563EB] hover:bg-blue-50 transition-colors"
                     aria-label="Escanear código de barras con la cámara"
+                    style={{ background: 'none', border: 'none', padding: '6px 0 6px 10px', color: IOS_PM.azul, display: 'flex' }}
                   >
-                    <Camera className="w-5 h-5" />
+                    <Camera style={{ width: 20, height: 20 }} />
                   </button>
-                </div>
-                <p className="text-xs text-gray-500 mt-1">
-                  Opcional. Podés escanearlo con la pistola lectora o con la cámara.
-                </p>
-              </div>
-
-              <div className="col-span-2">
-                <Label htmlFor="description">Descripción</Label>
-                <Textarea
+                </FilaPM>
+                <textarea
                   id="description"
+                  aria-label="Descripción"
                   value={formData.description}
                   onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-                  placeholder="Describe el producto..."
+                  placeholder="Descripción (opcional)"
                   rows={3}
+                  style={{ display: 'block', width: '100%', border: 'none', outline: 'none', resize: 'none', padding: '12px 16px', fontSize: 16, color: IOS_PM.texto, background: 'transparent', fontFamily: 'inherit' }}
                 />
-              </div>
+              </SeccionPM>
 
-              <div>
-                <Label htmlFor={enLotes ? undefined : 'price'}>Precio de Venta {!enLotes && '*'}</Label>
-                {enLotes ? (
-                  // Mismo patrón visual que ya usa el bloque de stock al editar: el
-                  // precio de estos productos lo calcula el backend según el lote
-                  // activo, no se edita a mano.
-                  <div className="rounded-lg bg-blue-50 px-4 py-3">
-                    <span className="text-lg font-mono text-gray-900">{formatCLP(parseCLP(formData.price))}</span>
-                    <p className="text-xs text-gray-600 mt-1">
-                      Se actualiza solo según el costo del lote de compra activo.
-                    </p>
-                  </div>
-                ) : (
-                  <div className="relative">
-                    <DollarSign className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-                    <Input
-                      id="price"
-                      type="text"
-                      value={formData.price}
-                      onChange={(e) => setFormData({ ...formData, price: formatCLPInput(e.target.value) })}
-                      placeholder="0"
-                      className="pl-9"
-                      required
-                    />
-                  </div>
-                )}
-              </div>
-
-              <div>
-                {/* htmlFor solo cuando el input existe (rama de creación, id="stock"
-                    más abajo): al editar no hay ningún elemento con ese id, y un
-                    htmlFor huérfano no anuncia nada al lector de pantalla ni hace
-                    nada al clickear (Hallazgo 2). */}
-                <Label htmlFor={editingProduct ? undefined : 'stock'}>Stock {!editingProduct && '*'}</Label>
-                {editingProduct ? (
-                  // Al editar, el stock NO es un campo de este formulario. Era la
-                  // causa del bug reportado: quien lo tipeaba y cerraba el diálogo
-                  // sin llegar a "Guardar Cambios" (que queda debajo del scroll en
-                  // teléfono) perdía el número sin ningún aviso. Ahora se muestra y
-                  // se cambia por el diálogo de ajuste, que confirma en el acto.
-                  <div className="flex items-center justify-between rounded-lg bg-blue-50 px-4 py-3">
-                    <span className="text-lg font-mono text-gray-900">
-                      {formData.unlimitedStock ? '∞' : formData.stock}
-                    </span>
-                    {!formData.unlimitedStock && (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        // `productoEditado` y no `editingProduct`: ver su comentario
-                        // más arriba. Abrir el diálogo de ajuste con datos viejos (p.ej.
-                        // ingredients desactualizados) le haría calcular mal `enLotes`
-                        // en StockAdjustDialog.
-                        onClick={() => setStockProduct(productoEditado)}
-                        disabled={submitting}
-                        className="border-[#0059FF] text-[#0059FF] hover:bg-blue-50"
-                      >
-                        <BoxIcon className="w-4 h-4 mr-1" />
-                        Ajustar
-                      </Button>
-                    )}
-                  </div>
-                ) : (
-                  <div className="relative">
-                    <BoxIcon className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-                    <Input
+              {/* Precio y stock */}
+              <SeccionPM
+                titulo="Precio y stock"
+                pie={
+                  enLotes
+                    ? 'El precio se actualiza solo según el costo del lote de compra activo. Si el mínimo queda vacío se usa 10.'
+                    : 'Cuando el stock llegue al mínimo, Distribuidora lo marca como bajo. Si lo dejas vacío se usa 10.'
+                }
+              >
+                <FilaPM etiqueta="Precio" htmlFor={enLotes ? undefined : 'price'} separador>
+                  {enLotes ? (
+                    // El precio de estos productos lo calcula el backend según el
+                    // lote activo: no se edita a mano.
+                    <span style={{ flex: 1, textAlign: 'right', fontSize: 16, color: IOS_PM.secundario }}>{formatCLP(parseCLP(formData.price))}</span>
+                  ) : (
+                    <>
+                      <span style={{ fontSize: 16, color: formData.price ? IOS_PM.texto : '#C7C7CC', marginLeft: 'auto' }}>$</span>
+                      <input
+                        id="price"
+                        type="text"
+                        inputMode="numeric"
+                        value={formData.price}
+                        onChange={(e) => setFormData({ ...formData, price: formatCLPInput(e.target.value) })}
+                        placeholder="0"
+                        required
+                        style={{ ...inputPM, flex: 'none', width: 120 }}
+                      />
+                    </>
+                  )}
+                </FilaPM>
+                <FilaPM etiqueta="Stock" htmlFor={editingProduct ? undefined : 'stock'} separador>
+                  {editingProduct ? (
+                    // Al editar, el stock NO es un campo de este formulario: quien lo
+                    // tipeaba y cerraba sin guardar perdía el número sin aviso. Se
+                    // cambia por el diálogo de ajuste, que confirma en el acto.
+                    <>
+                      <span style={{ flex: 1, textAlign: 'right', fontSize: 16, color: IOS_PM.secundario, fontVariantNumeric: 'tabular-nums' }}>
+                        {formData.unlimitedStock ? 'Sin límite' : formData.stock}
+                      </span>
+                      {!formData.unlimitedStock && (
+                        <button
+                          type="button"
+                          // `productoEditado` y no `editingProduct`: abrir el ajuste con
+                          // datos viejos le haría calcular mal `enLotes`.
+                          onClick={() => setStockProduct(productoEditado)}
+                          disabled={submitting}
+                          style={{ marginLeft: 10, height: 30, padding: '0 12px', borderRadius: 15, border: 'none', background: IOS_PM.relleno, color: IOS_PM.azul, fontSize: 14, fontWeight: 600 }}
+                        >
+                          Ajustar
+                        </button>
+                      )}
+                    </>
+                  ) : (
+                    <input
                       id="stock"
                       type="number"
+                      inputMode="decimal"
                       min="0"
                       // Sin step el navegador asume 1 y rechaza "6.8" con su
                       // propio tooltip, aunque el producto se venda por fracción.
                       step={formData.allowDecimal ? 'any' : '1'}
-                      value={formData.stock}
+                      value={formData.unlimitedStock ? '' : formData.stock}
                       onChange={(e) => setFormData({ ...formData, stock: e.target.value })}
-                      placeholder="0"
-                      className="pl-9"
-                      required
+                      placeholder={formData.unlimitedStock ? 'Sin límite' : '0'}
+                      required={!formData.unlimitedStock}
                       disabled={formData.unlimitedStock}
+                      style={inputPM}
                     />
-                  </div>
-                )}
-              </div>
+                  )}
+                </FilaPM>
+                <FilaPM etiqueta="Stock mínimo" htmlFor="min-stock">
+                  <input
+                    id="min-stock"
+                    type="number"
+                    inputMode="decimal"
+                    min="0"
+                    value={formData.minStock}
+                    onChange={(e) => setFormData({ ...formData, minStock: e.target.value })}
+                    placeholder="10"
+                    disabled={formData.unlimitedStock}
+                    style={inputPM}
+                  />
+                </FilaPM>
+              </SeccionPM>
 
-              <div>
-                <Label htmlFor="min-stock">Stock mínimo</Label>
-                <Input
-                  id="min-stock"
-                  type="number"
-                  min="0"
-                  value={formData.minStock}
-                  onChange={(e) => setFormData({ ...formData, minStock: e.target.value })}
-                  placeholder="Ej: 10"
-                  disabled={formData.unlimitedStock}
-                />
-                <p className="text-xs text-gray-500 mt-1">
-                  Cuando el stock llegue a este número, el panel de Distribuidora lo marca como bajo. Si lo dejás vacío se usa 10.
-                </p>
-              </div>
-
-              {/* Opciones de stock: mismo patrón de interruptores que UserProfile,
-                  en un solo bloque neutro para que no compitan con el resto del form. */}
-              <div className="col-span-2 rounded-lg border border-gray-200 overflow-hidden">
-                <div className="flex items-center justify-between gap-4 px-4 py-3">
-                  <Label htmlFor="unlimited-stock" className="cursor-pointer flex-1 min-w-0">
-                    <div>
-                      <p className="text-sm text-gray-800" style={{ fontWeight: 500 }}>Stock ilimitado</p>
-                      <p className="text-xs text-gray-500 mt-0.5">No descuenta stock al vender</p>
-                    </div>
-                  </Label>
+              {/* Opciones de stock */}
+              <SeccionPM>
+                <FilaPM separador>
+                  <label htmlFor="unlimited-stock" style={{ flex: 1, cursor: 'pointer', padding: '6px 0' }}>
+                    <span style={{ display: 'block', fontSize: 16, color: IOS_PM.texto }}>Stock ilimitado</span>
+                    <span style={{ display: 'block', fontSize: 12, color: IOS_PM.secundario }}>No descuenta stock al vender</span>
+                  </label>
                   <Switch
                     id="unlimited-stock"
                     checked={formData.unlimitedStock}
-                    onCheckedChange={(checked) =>
-                      setFormData(prev => alternarStockIlimitado(prev, checked))
-                    }
+                    onCheckedChange={(checked) => setFormData(prev => alternarStockIlimitado(prev, checked))}
                   />
-                </div>
-                <div className="flex items-center justify-between gap-4 px-4 py-3 border-t border-gray-200">
-                  <Label htmlFor="allow-decimal" className="cursor-pointer flex-1 min-w-0">
-                    <div>
-                      <p className="text-sm text-gray-800" style={{ fontWeight: 500 }}>Venta por fracción</p>
-                      <p className="text-xs text-gray-500 mt-0.5">Permite cantidades como 0.5 o 1.5</p>
-                    </div>
-                  </Label>
+                </FilaPM>
+                <FilaPM>
+                  <label htmlFor="allow-decimal" style={{ flex: 1, cursor: 'pointer', padding: '6px 0' }}>
+                    <span style={{ display: 'block', fontSize: 16, color: IOS_PM.texto }}>Venta por fracción</span>
+                    <span style={{ display: 'block', fontSize: 12, color: IOS_PM.secundario }}>Permite cantidades como 0,5 o 1,5</span>
+                  </label>
                   <Switch
                     id="allow-decimal"
                     checked={formData.allowDecimal}
                     onCheckedChange={(checked) => setFormData({ ...formData, allowDecimal: checked })}
                   />
-                </div>
-              </div>
+                </FilaPM>
+              </SeccionPM>
 
-              <div className="col-span-2">
-                <Label htmlFor="categoryId">Categoría</Label>
-                <Select
-                  value={formData.categoryId || "none"}
-                  onValueChange={(value: string) => {
-                    if (value === "none") {
-                      setFormData({
-                        ...formData,
-                        categoryId: '',
-                        category: 'General'
-                      });
+              {/* Clasificación */}
+              <SeccionPM titulo="Clasificación">
+                <SelectorPM
+                  etiqueta="Categoría"
+                  valor={formData.categoryId || 'none'}
+                  texto={formData.categoryId ? (categories.find(c => c.id === formData.categoryId)?.name ?? 'Categoría') : 'Sin categoría'}
+                  onCambio={(value) => {
+                    if (value === 'none') {
+                      setFormData({ ...formData, categoryId: '', category: 'General' });
                     } else {
-                      const selectedCategory = categories.find(c => c.id === value);
-                      setFormData({
-                        ...formData,
-                        categoryId: value,
-                        category: selectedCategory?.name || 'General'
-                      });
+                      const elegida = categories.find(c => c.id === value);
+                      setFormData({ ...formData, categoryId: value, category: elegida?.name || 'General' });
                     }
                   }}
+                  separador
                 >
-                  <SelectTrigger className="w-full">
-                    <SelectValue placeholder="Seleccionar categoría" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="none">Sin categoría</SelectItem>
-                    {agruparPorPadre(categories).map(({ categoria, hijas }) => (
-                      <SelectGroup key={categoria.id}>
-                        <SelectItem value={categoria.id}>{categoria.name}</SelectItem>
-                        {hijas.map((hija) => (
-                          <SelectItem key={hija.id} value={hija.id} style={{ paddingLeft: '2.25rem' }}>
-                            {hija.name}
-                          </SelectItem>
-                        ))}
-                      </SelectGroup>
-                    ))}
-                  </SelectContent>
-                </Select>
-                {categories.length === 0 && (
-                  <p className="text-xs text-gray-500 mt-1">
-                    No hay categorías. <button type="button" onClick={onManageCategories} className="text-blue-600 underline">Crear una</button>
-                  </p>
-                )}
-              </div>
-
-              <div className="col-span-2">
-                <Label htmlFor="productionAreaId">Área de Producción</Label>
-                <Select
-                  value={formData.productionAreaId || "none"}
-                  onValueChange={(value: string) => {
-                    if (value === "none") {
-                      setFormData({
-                        ...formData,
-                        productionAreaId: ''
-                      });
-                    } else {
-                      setFormData({
-                        ...formData,
-                        productionAreaId: value
-                      });
-                    }
-                  }}
+                  <option value="none">Sin categoría</option>
+                  {agruparPorPadre(categories).map(({ categoria, hijas }) => (
+                    hijas.length === 0 ? (
+                      <option key={categoria.id} value={categoria.id}>{categoria.name}</option>
+                    ) : (
+                      <optgroup key={categoria.id} label={categoria.name}>
+                        <option value={categoria.id}>{categoria.name}</option>
+                        {hijas.map((hija) => <option key={hija.id} value={hija.id}>{hija.name}</option>)}
+                      </optgroup>
+                    )
+                  ))}
+                </SelectorPM>
+                <SelectorPM
+                  etiqueta="Área de producción"
+                  valor={formData.productionAreaId || 'none'}
+                  texto={formData.productionAreaId ? (productionAreas.find(a => a.id === formData.productionAreaId)?.name ?? 'Área') : 'Ninguna'}
+                  onCambio={(value) => setFormData({ ...formData, productionAreaId: value === 'none' ? '' : value })}
                 >
-                  <SelectTrigger className="w-full">
-                    <SelectValue placeholder="Seleccionar área de producción" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="none">Sin área de producción</SelectItem>
-                    {productionAreas.map((area) => (
-                      <SelectItem key={area.id} value={area.id}>
-                        {area.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                {productionAreas.length === 0 && (
-                  <p className="text-xs text-gray-500 mt-1">
-                    No hay áreas de producción. <button type="button" onClick={onManageCategories} className="text-blue-600 underline">Crear una</button>
-                  </p>
-                )}
-              </div>
-
-              <div className="col-span-2">
-                <ImageUpload
-                  value={formData.imageUrl}
-                  onChange={(url) => setFormData({ ...formData, imageUrl: url })}
-                  label="Imagen del Producto"
-                  accessToken={accessToken}
-                />
-              </div>
-
-              {/* Recipe Summary (read-only) */}
-              <div className="col-span-2">
-                <div className="border-t pt-4 mt-4">
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <Label className="text-sm flex items-center gap-2">
-                        <Factory className="w-4 h-4 text-blue-600" />
-                        Receta
-                      </Label>
-                      <p className="text-sm text-gray-500 mt-1">
-                        {recetaCount} ingrediente{recetaCount !== 1 ? 's' : ''} configurado{recetaCount !== 1 ? 's' : ''}
-                      </p>
-                    </div>
-                    {/* Solo al editar: un producto que todavía no existe no tiene
-                        receta que configurar, y el botón sacaba del formulario
-                        perdiendo lo que se llevara escrito. */}
-                    {editingProduct && (
-                      <Button type="button" variant="outline" onClick={abrirReceta}>
-                        Configurar receta
-                      </Button>
-                    )}
-                  </div>
-                </div>
-              </div>
-
-            </div>
-
-            <DialogFooter>
-              {/* Esta acción vivía en la tarjeta del listado. Con la grilla compacta
-                  ya no entra ahí, así que se movió acá (Ajustar Stock, que vivía al
-                  lado de Eliminar, se fue en cambio a la ficha de solo lectura).
-                  `type="button"` es obligatorio: el contenido del diálogo es un
-                  <form> y sin eso dispararía un submit. */}
-              {editingProduct && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => setIsDeleting(editingProduct)}
-                  disabled={submitting}
-                  className="border-red-500 text-red-500 hover:bg-red-50"
-                >
-                  <Trash2 className="w-4 h-4 mr-1" />
-                  Eliminar
-                </Button>
+                  <option value="none">Ninguna</option>
+                  {productionAreas.map((area) => <option key={area.id} value={area.id}>{area.name}</option>)}
+                </SelectorPM>
+              </SeccionPM>
+              {/* "Crear una" lleva a Categorías: solo tiene sentido cuando faltan
+                  categorías (antes también aparecía para las áreas de producción,
+                  y llevaba a la pantalla equivocada). */}
+              {categories.length === 0 && (
+                <p style={{ fontSize: 13, color: IOS_PM.secundario, margin: '-14px 16px 22px' }}>
+                  No hay categorías.{' '}
+                  <button type="button" onClick={onManageCategories} style={{ color: IOS_PM.azul, background: 'none', border: 'none', padding: 0, fontSize: 13 }}>Crear una</button>
+                </p>
               )}
-              <Button
-                type="button"
-                variant="outline"
-                onClick={handleCloseDialog}
-                disabled={submitting}
-              >
-                Cancelar
-              </Button>
-              <Button
-                type="submit"
-                disabled={submitting}
-                style={{
-                  background: 'linear-gradient(90deg, #0059FF 0%, #004BCE 100%)',
-                  color: 'white'
-                }}
-              >
-                {submitting ? (
-                  <>
-                    <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin mr-2" />
-                    Guardando...
-                  </>
+
+              {/* Receta */}
+              <SeccionPM pie={editingProduct ? undefined : 'Podrás configurar la receta después de crear el producto.'}>
+                {/* Solo al editar: un producto que todavía no existe no tiene receta
+                    que configurar, y salir del formulario perdería lo escrito. */}
+                {editingProduct ? (
+                  <button type="button" onClick={abrirReceta} className="fila-ios" style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%', minHeight: 48, padding: '0 16px', textAlign: 'left', border: 'none' }}>
+                    <span style={{ flex: 1, fontSize: 16, color: IOS_PM.texto }}>Receta</span>
+                    <span style={{ fontSize: 15, color: IOS_PM.secundario }}>
+                      {recetaCount} ingrediente{recetaCount !== 1 ? 's' : ''}
+                    </span>
+                    <ChevronRightPM />
+                  </button>
                 ) : (
-                  <>
-                    {editingProduct ? 'Guardar Cambios' : 'Guardar Producto'}
-                  </>
+                  <FilaPM etiqueta="Receta">
+                    <span style={{ flex: 1, textAlign: 'right', fontSize: 15, color: IOS_PM.secundario }}>Sin configurar</span>
+                  </FilaPM>
                 )}
-              </Button>
-            </DialogFooter>
+              </SeccionPM>
+
+              {/* `type="button"` es obligatorio: el contenido es un <form>. */}
+              {editingProduct && (
+                <SeccionPM>
+                  <button
+                    type="button"
+                    onClick={() => setIsDeleting(editingProduct)}
+                    disabled={submitting}
+                    className="fila-ios"
+                    style={{ width: '100%', minHeight: 48, border: 'none', color: IOS_PM.rojo, fontSize: 16, textAlign: 'center' }}
+                  >
+                    Eliminar producto
+                  </button>
+                </SeccionPM>
+              )}
+            </div>
           </form>
         </DialogContent>
       </Dialog>
@@ -1482,5 +1160,60 @@ export function ProductManagement({ accessToken, onBack, onManageCategories }: P
         </div>
       )}
     </div >
+  );
+}
+
+const textoBoton: React.CSSProperties = { background: 'none', border: 'none', padding: '6px 0', fontSize: 17, color: '#007AFF', cursor: 'pointer' };
+
+const inputPM: React.CSSProperties = {
+  flex: 1, minWidth: 0, height: 44, border: 'none', outline: 'none', background: 'transparent',
+  fontSize: 16, color: '#000', textAlign: 'right', padding: 0,
+};
+
+function SeccionPM({ titulo, pie, children }: { titulo?: string; pie?: string; children: React.ReactNode }) {
+  return (
+    <section style={{ marginBottom: 22 }}>
+      {titulo && (
+        <h3 style={{ fontSize: 13, color: '#8E8E93', textTransform: 'uppercase', letterSpacing: '0.02em', padding: '0 16px 6px', fontWeight: 400 }}>{titulo}</h3>
+      )}
+      <div style={{ background: '#fff', borderRadius: 12, overflow: 'hidden' }}>{children}</div>
+      {pie && <p style={{ fontSize: 13, color: '#8E8E93', padding: '6px 16px 0', lineHeight: 1.35 }}>{pie}</p>}
+    </section>
+  );
+}
+
+/** Fila de formulario: etiqueta a la izquierda, control a la derecha. */
+function FilaPM({ etiqueta, htmlFor, separador, children }: { etiqueta?: string; htmlFor?: string; separador?: boolean; children: React.ReactNode }) {
+  return (
+    <div style={{ position: 'relative', display: 'flex', alignItems: 'center', gap: 12, minHeight: 44, padding: '0 16px' }}>
+      {etiqueta && <label htmlFor={htmlFor} style={{ fontSize: 16, color: '#000', flexShrink: 0 }}>{etiqueta}</label>}
+      {children}
+      {separador && <div style={{ position: 'absolute', left: 16, right: 0, bottom: 0, height: 0.5, background: 'rgba(60,60,67,0.18)' }} />}
+    </div>
+  );
+}
+
+/** Fila con selector nativo invisible encima: en el teléfono abre la ruedita de iOS. */
+function SelectorPM({ etiqueta, valor, texto, onCambio, separador, children }: {
+  etiqueta: string; valor: string; texto: string; onCambio: (v: string) => void; separador?: boolean; children: React.ReactNode;
+}) {
+  return (
+    <label className="fila-ios" style={{ position: 'relative', display: 'flex', alignItems: 'center', gap: 8, minHeight: 44, padding: '0 16px', cursor: 'pointer' }}>
+      <span style={{ fontSize: 16, color: '#000', flexShrink: 0 }}>{etiqueta}</span>
+      <span className="truncate" style={{ flex: 1, textAlign: 'right', fontSize: 16, color: '#8E8E93' }}>{texto}</span>
+      <ChevronsUpDown style={{ width: 15, height: 15, color: '#8E8E93', flexShrink: 0 }} />
+      <select value={valor} onChange={(e) => onCambio(e.target.value)} aria-label={etiqueta} style={{ position: 'absolute', inset: 0, opacity: 0, fontSize: 16 }}>
+        {children}
+      </select>
+      {separador && <div style={{ position: 'absolute', left: 16, right: 0, bottom: 0, height: 0.5, background: 'rgba(60,60,67,0.18)' }} />}
+    </label>
+  );
+}
+
+function ChevronRightPM() {
+  return (
+    <svg width="8" height="13" viewBox="0 0 8 13" aria-hidden="true" style={{ flexShrink: 0 }}>
+      <path d="M1.5 1.5 6.5 6.5 1.5 11.5" fill="none" stroke="#C7C7CC" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
   );
 }
