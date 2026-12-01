@@ -21,7 +21,13 @@ import type { User, Order } from '../App';
 import { ingredientsAPI, productIngredientsAPI, ordersAPI, type Ingredient, type ProductIngredient } from '../utils/api';
 import { projectId } from '../utils/supabase/info';
 import { productsAPI, categoriesAPI, type Product, type Category } from '../utils/api';
-import { indexarCategorias, construirMatrizPorLocal, construirDetalleVentas } from '../utils/reporteAnaliticas';
+import {
+  indexarCategorias,
+  construirMatrizPorLocal,
+  construirDetalleVentas,
+  categoriasPresentes,
+  filtrarPorRubro,
+} from '../utils/reporteAnaliticas';
 import { createClient } from '../utils/supabase/client';
 import { Calendar } from './ui/calendar';
 import { Popover, PopoverContent, PopoverTrigger } from './ui/popover';
@@ -141,6 +147,8 @@ export function Analytics({ user, orders, onBack, accessToken }: AnalyticsProps)
     to: new Date(),
   });
   const [activeTab, setActiveTab] = useState<'resumen' | 'productos' | 'estados' | 'costos'>('resumen');
+  // Rubro = categoría raíz del producto (Distribuidora, Panadería, …). null = todos.
+  const [rubro, setRubro] = useState<string | null>(null);
   const [metricaDiaria, setMetricaDiaria] = useState<'ingresos' | 'pedidos'>('ingresos');
   const [ordenProductos, setOrdenProductos] = useState<'ingresos' | 'cantidad'>('ingresos');
   const [verTodosProductos, setVerTodosProductos] = useState(false);
@@ -284,7 +292,7 @@ export function Analytics({ user, orders, onBack, accessToken }: AnalyticsProps)
 
   const datosCompletos = sinMas || (!!cargadoDesde && cargadoDesde <= startDate);
 
-  const filteredOrders = useMemo(() => {
+  const ordersDelPeriodo = useMemo(() => {
     return allOrders
       .filter((order) => {
         const d = fechaDePedido(order);
@@ -302,6 +310,29 @@ export function Analytics({ user, orders, onBack, accessToken }: AnalyticsProps)
   const mapaCategorias = useMemo(
     () => indexarCategorias(catalogProducts, catalogCategories),
     [catalogProducts, catalogCategories]
+  );
+
+  // Rubros que de verdad aparecen en el período: no se ofrece un filtro que
+  // deje la pantalla en cero. Sin catálogo cargado la lista sale vacía y el
+  // filtro no se muestra (todo cae en "Sin categoría" y no distinguiría nada).
+  const rubrosDisponibles = useMemo(
+    () => (catalogoListo ? categoriasPresentes(ordersDelPeriodo, mapaCategorias) : []),
+    [catalogoListo, ordersDelPeriodo, mapaCategorias],
+  );
+
+  // Si el rubro elegido desaparece al cambiar el período, se vuelve a "Todos"
+  // en vez de mostrar cifras en cero sin explicación.
+  useEffect(() => {
+    if (rubro && rubrosDisponibles.length > 0 && !rubrosDisponibles.includes(rubro)) {
+      setRubro(null);
+    }
+  }, [rubro, rubrosDisponibles]);
+
+  // Todo lo de abajo (KPIs, productos, estados, costos y el export) trabaja
+  // sobre esta lista, así la pantalla y la planilla siempre dicen lo mismo.
+  const filteredOrders = useMemo(
+    () => filtrarPorRubro(ordersDelPeriodo, mapaCategorias, rubro),
+    [ordersDelPeriodo, mapaCategorias, rubro],
   );
 
   // ── KPIs ─────────────────────────────────────────────────────────────────
@@ -557,6 +588,9 @@ export function Analytics({ user, orders, onBack, accessToken }: AnalyticsProps)
       const resumenData: (string | number)[][] = [
         ['Resumen de Gestión', ''],
         ['Periodo', etiquetaPeriodo],
+        // Queda escrito en la planilla: un archivo filtrado por rubro no se
+        // distingue de uno completo si solo se miran las cifras.
+        ['Rubro', rubro ?? 'Todos'],
         ['Fecha Generación', new Date().toLocaleDateString('es-CL')],
         ['', ''],
         ['Métricas Clave', 'Valor'],
@@ -581,6 +615,13 @@ export function Analytics({ user, orders, onBack, accessToken }: AnalyticsProps)
           'Unidades Vendidas': p.cantidad,
           'Ventas Totales (N° de Pedidos)': p.ventasTotales || 0,
           'Ingresos Totales': p.ingresos,
+          // Precio ponderado = ingresos / unidades: el precio real al que se
+          // vendió el producto en el período. No es el promedio de los precios
+          // de lista: una venta de 500 unidades pesa 500 veces más que una de 1,
+          // así que un precio especial puntual no mueve la cifra.
+          // (Distinto de 'Precio Promedio' más abajo, que es el precio del
+          // último ítem visto y solo sale si el producto tiene receta costeada.)
+          'Precio Ponderado': p.cantidad > 0 ? Math.round((p.ingresos / p.cantidad) * 100) / 100 : 0,
         };
         if (prof && prof.cost > 0) {
           fila['Precio Promedio'] = prof.avgPrice;
@@ -601,7 +642,12 @@ export function Analytics({ user, orders, onBack, accessToken }: AnalyticsProps)
       XLSX.utils.book_append_sheet(workbook, wsLocales, 'Por Local');
 
       const rangeStr = `${format(startDate, 'dd-MM-yyyy')}_al_${format(endDate, 'dd-MM-yyyy')}`;
-      await exportarLibroExcel(workbook, `Reporte_ConectOca_${rangeStr}.xlsx`);
+      // Acentos y espacios fuera del nombre de archivo: en Windows y en el
+      // guardado nativo del build iOS/Android dan problemas.
+      const rubroStr = rubro
+        ? `_${rubro.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9]+/g, '-')}`
+        : '';
+      await exportarLibroExcel(workbook, `Reporte_ConectOca${rubroStr}_${rangeStr}.xlsx`);
       toast.success('Reporte generado');
     } catch (error) {
       console.error('Error exporting data:', error);
@@ -717,6 +763,41 @@ export function Analytics({ user, orders, onBack, accessToken }: AnalyticsProps)
               </PopoverContent>
             </Popover>
           </div>
+
+          {/* Rubro (categoría raíz del producto). Solo si hay más de uno: con
+              uno solo el filtro no filtra nada y ocupa una fila del encabezado. */}
+          {rubrosDisponibles.length > 1 && (
+            <div
+              role="group"
+              aria-label="Rubro"
+              style={{
+                display: 'flex', gap: 6, marginTop: 10, overflowX: 'auto',
+                paddingBottom: 2, scrollbarWidth: 'none',
+              }}
+            >
+              {([null, ...rubrosDisponibles] as (string | null)[]).map((r) => {
+                const activo = rubro === r;
+                return (
+                  <button
+                    key={r ?? 'todos'}
+                    type="button"
+                    aria-pressed={activo}
+                    onClick={() => setRubro(r)}
+                    style={{
+                      flexShrink: 0, height: 30, padding: '0 14px', borderRadius: 15,
+                      border: 'none', cursor: 'pointer', fontSize: 13,
+                      fontWeight: activo ? 600 : 500,
+                      background: activo ? '#fff' : 'rgba(255,255,255,0.18)',
+                      color: activo ? '#0047BA' : '#fff',
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    {r ?? 'Todos'}
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
       </div>
 
@@ -733,12 +814,19 @@ export function Analytics({ user, orders, onBack, accessToken }: AnalyticsProps)
 
         {/* Cifra principal */}
         <div style={{ ...tarjeta, padding: '16px 16px 14px', marginBottom: 12, opacity: datosCompletos ? 1 : 0.55 }}>
-          <p style={{ fontSize: 13, color: IOS.secundario }}>Ingresos</p>
+          <p style={{ fontSize: 13, color: IOS.secundario }}>
+            {rubro ? `Ingresos · ${rubro}` : 'Ingresos'}
+          </p>
           <p style={{ fontSize: 34, fontWeight: 700, color: IOS.texto, letterSpacing: -0.5, lineHeight: 1.15, fontVariantNumeric: 'tabular-nums' }}>
             {v(formatCLP(kpis.totalRevenue))}
           </p>
           <p style={{ fontSize: 13, color: IOS.secundario, marginTop: 2 }}>
-            {sinDatos ? 'Cargando…' : `${numero(kpis.vigentes)} pedidos${kpis.cancelados > 0 ? ` · sin ${numero(kpis.cancelados)} cancelados` : ''}`}
+            {sinDatos
+              ? 'Cargando…'
+              // Con rubro, "pedidos" son los que traen algo de ese rubro, y el
+              // monto es solo el de esos ítems: se dice, para que nadie lea el
+              // número como el total del período.
+              : `${numero(kpis.vigentes)} pedidos${rubro ? ` con ${rubro}` : ''}${kpis.cancelados > 0 ? ` · sin ${numero(kpis.cancelados)} cancelados` : ''}`}
           </p>
         </div>
 

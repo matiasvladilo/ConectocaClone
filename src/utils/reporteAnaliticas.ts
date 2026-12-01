@@ -272,7 +272,7 @@ function redondearCentavos(valor: number): number {
 }
 
 /** Todas las categorías que aparecen en el período, para que todas las filas tengan las mismas columnas. */
-function categoriasPresentes(orders: PedidoParaReporte[], mapa: MapaCategorias): string[] {
+export function categoriasPresentes(orders: PedidoParaReporte[], mapa: MapaCategorias): string[] {
   const vistas = new Set<string>();
   for (const order of orders) {
     for (const item of order.products ?? []) {
@@ -280,6 +280,40 @@ function categoriasPresentes(orders: PedidoParaReporte[], mapa: MapaCategorias):
     }
   }
   return Array.from(vistas).sort(compararCategorias);
+}
+
+/**
+ * Recorta los pedidos a UNA categoría raíz (el "rubro": Distribuidora,
+ * Panadería, …). Cada pedido conserva solo sus ítems de ese rubro; los que
+ * quedan sin ítems salen de la lista, porque un pedido 100% de otro rubro no es
+ * un pedido de este y contarlo inflaría "pedidos" y hundiría el ticket promedio.
+ *
+ * `total` se reescribe con la suma de los ítems que quedaron: el total original
+ * es el del pedido completo y dejarlo haría que "Venta Total (del pedido)" de la
+ * planilla contara plata de productos que el filtro ya sacó.
+ *
+ * `rubro` null (o el valor de "todos") devuelve la lista tal cual.
+ */
+export function filtrarPorRubro<T extends PedidoParaReporte>(
+  orders: T[],
+  mapa: MapaCategorias,
+  rubro: string | null
+): T[] {
+  if (!rubro) return orders;
+
+  const recortados: T[] = [];
+  for (const order of orders) {
+    const items = (order.products ?? []).filter(
+      item => datosDeProducto(mapa, item).raiz === rubro
+    );
+    if (items.length === 0) continue;
+    recortados.push({
+      ...order,
+      products: items,
+      total: items.reduce((s, item) => s + item.price * item.quantity, 0),
+    } as T);
+  }
+  return recortados;
 }
 
 export function construirDetalleVentas(

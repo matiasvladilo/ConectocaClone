@@ -392,3 +392,57 @@ test('las dos hojas reconcilian: Detalle menos los excluidos da Venta Total (ít
 
   assert.equal(totalDetalle - excluidos, ventaItems);
 });
+
+import { filtrarPorRubro, categoriasPresentes } from './reporteAnaliticas.ts';
+
+test('filtrarPorRubro deja solo los ítems del rubro y recalcula el total del pedido', () => {
+  const soloDistri = filtrarPorRubro(pedidos, mapa, 'Distribuidora');
+  // Pedro Torres solo compró pan: su pedido sale entero de la lista.
+  assert.equal(soloDistri.length, 1);
+  assert.equal(soloDistri[0].customerName, 'LA OCA PV');
+  assert.deepEqual(soloDistri[0].products?.map(p => p.productId), ['fideos', 'coca']);
+  // 5×100 + 24×1000 = 24.500, no el 75.200 del pedido completo.
+  assert.equal(soloDistri[0].total, 24500);
+});
+
+test('filtrarPorRubro con Panadería mantiene los dos pedidos, recortados', () => {
+  const soloPan = filtrarPorRubro(pedidos, mapa, 'Panadería');
+  assert.equal(soloPan.length, 2);
+  assert.deepEqual(soloPan.map(o => o.total), [50000, 25000]);
+});
+
+test('filtrarPorRubro sin rubro devuelve la lista intacta', () => {
+  assert.equal(filtrarPorRubro(pedidos, mapa, null), pedidos);
+});
+
+test('filtrarPorRubro no muta los pedidos originales', () => {
+  filtrarPorRubro(pedidos, mapa, 'Distribuidora');
+  assert.equal(pedidos[0].products?.length, 3);
+  assert.equal(pedidos[0].total, 75200);
+});
+
+test('los rubros ofrecidos son los que aparecen en el período, con Sin categoría al final', () => {
+  const conHuerfano: PedidoParaReporte[] = [
+    ...pedidos,
+    { id: 'x1', customerName: 'Otro', total: 100, products: [{ productId: 'borrado', name: 'Ex producto', quantity: 1, price: 100 }] },
+  ];
+  assert.deepEqual(categoriasPresentes(conHuerfano, mapa), ['Distribuidora', 'Panadería', SIN_CATEGORIA]);
+});
+
+test('las planillas filtradas por rubro reconcilian con la pantalla', () => {
+  const soloDistri = filtrarPorRubro(pedidos, mapa, 'Distribuidora');
+  const matriz = construirMatrizPorLocal(soloDistri, mapa);
+  const encabezado = matriz[0] as string[];
+  // Una sola columna de local: el pedido que no tenía Distribuidora no aparece.
+  assert.deepEqual(encabezado.slice(3), ['LA OCA PV', 'Total Unidades']);
+  const ventaItems = fila(matriz, 'Venta Total (ítems)');
+  assert.equal(ventaItems[ventaItems.length - 1], 24500);
+  // Con el total reescrito, las dos filas de venta coinciden.
+  const ventaPedido = fila(matriz, 'Venta Total (del pedido)');
+  assert.equal(ventaPedido[ventaPedido.length - 1], 24500);
+
+  const detalle = construirDetalleVentas(soloDistri, mapa);
+  assert.equal(detalle.length, 1);
+  assert.equal(detalle[0]['Panadería'], undefined);
+  assert.equal(detalle[0]['Diferencia ($)'], 0);
+});
