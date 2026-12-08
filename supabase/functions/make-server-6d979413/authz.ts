@@ -79,9 +79,19 @@ const MATRIZ: Record<Permiso, readonly Rol[]> = {
   // rol: un `local` podía cambiar precios y stock de todo el negocio por API.
   // La pantalla de Gestión de Productos solo se le ofrece a admin y production
   // (App.tsx:1953).
-  'productos.escribir': ['admin', 'production'],
+  //
+  // `dispatch` se agregó después, por pedido explícito: es quien mueve la
+  // mercadería de la Distribuidora y necesita pausar los productos fuera de
+  // temporada. ES UN PERMISO AMPLIO: con esto también puede cambiar precios y
+  // eliminar productos, no solo pausarlos. Si eso molesta, lo angosto es
+  // partir este permiso en uno nuevo ('productos.pausar') y dejar
+  // 'productos.escribir' en admin + production.
+  'productos.escribir': ['admin', 'production', 'dispatch'],
 
-  'productos.kardex': ['admin', 'production'],
+  // El kardex (movimientos de stock por producto) acompaña a la escritura: sin
+  // esto, `dispatch` podría ajustar stock sin poder ver el historial de lo que
+  // él mismo movió.
+  'productos.kardex': ['admin', 'production', 'dispatch'],
 
   // El servidor ya era admin-only acá, aunque la pantalla de categorías se le
   // ofrece también a production (App.tsx:1971). Se conserva admin-only: abrirlo

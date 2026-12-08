@@ -30,6 +30,7 @@ import { registerServiceWorker } from "./utils/registerServiceWorker";
 import { isNativePlatform } from "./utils/platform";
 import { useAndroidBackButton } from "./utils/useAndroidBackButton";
 import { mapApiOrder } from "./utils/mapApiOrder";
+import { puedeGestionarProductos } from "./utils/productPermissions";
 import {
   ordersAPI,
   profileAPI,
@@ -1732,7 +1733,7 @@ export default function App() {
             }
           }}
           onManageProducts={
-            currentUser.role === 'production' || currentUser.role === 'admin'
+            puedeGestionarProductos(currentUser.role)
               ? () => { setOrigenProductos('home'); setCurrentScreen('products'); }
               : undefined
           }
@@ -1807,7 +1808,7 @@ export default function App() {
             currentUser.role === "admin" ? () => setCurrentScreen("production") : undefined
           }
           onViewDistribution={
-            currentUser.role === "admin" || currentUser.role === "production"
+            puedeGestionarProductos(currentUser.role)
               ? () => setCurrentScreen("distribucion")
               : undefined
           }
@@ -1889,7 +1890,7 @@ export default function App() {
 
       {currentScreen === "products" &&
         currentUser &&
-        (currentUser.role === "admin" || currentUser.role === "production") &&
+        puedeGestionarProductos(currentUser.role) &&
         accessToken && (
           <ProductManagement
             accessToken={accessToken}

@@ -40,6 +40,7 @@ import { construirPayloadProducto, type ProductFormData } from '../utils/product
 import { productoUsaLotes } from '../utils/productLots';
 import { alternarStockIlimitado } from '../utils/stockForm';
 import { estaPausado } from '../utils/productoPausado';
+import { puedeVerKardexProductos, puedeAbrirCategorias } from '../utils/productPermissions';
 import { ProductIngredientConfig } from './ProductIngredientConfig';
 import { ProductDetailDialog } from './ProductDetailDialog';
 
@@ -116,7 +117,13 @@ export function ProductManagement({ accessToken, onBack, onManageCategories }: P
   // Producto cuya ficha está abierta. Es la puerta de entrada desde la grilla:
   // la tarjeta ya no abre el formulario de edición directamente.
   const [detalleProduct, setDetalleProduct] = useState<Product | null>(null);
-  const [esAdmin, setEsAdmin] = useState(false);
+  // Espeja el permiso `productos.kardex` de authz.ts, no un rol: así la fila de
+  // movimientos de la ficha aparece para quien el servidor ya se lo acepta.
+  const [puedeVerKardex, setPuedeVerKardex] = useState(false);
+  // `dispatch` gestiona productos pero NO llega a la pantalla de Categorías
+  // (ver puedeAbrirCategorias): sin esto, el botón lo dejaba en una pantalla
+  // en blanco sin forma de volver.
+  const [puedeCategorias, setPuedeCategorias] = useState(false);
   // Solo se usan al crear. Al editar, el nombre sigue siendo texto libre.
   const [nameParts, setNameParts] = useState<ProductNameParts>(partesVacias);
   // La receta se abre como capa y no navegando a otra pantalla: así este
@@ -151,7 +158,8 @@ export function ProductManagement({ accessToken, onBack, onManageCategories }: P
     // Load profile to identify current user
     profileAPI.get(accessToken).then(profile => {
       setCurrentUserId(profile.id);
-      setEsAdmin(profile.role === 'admin');
+      setPuedeVerKardex(puedeVerKardexProductos(profile.role));
+      setPuedeCategorias(puedeAbrirCategorias(profile.role));
     }).catch(err => console.error("Error loading profile", err));
   }, []);
 
@@ -598,9 +606,11 @@ export function ProductManagement({ accessToken, onBack, onManageCategories }: P
                 {loading ? 'Cargando catálogo…' : `${products.length} en el catálogo`}
               </p>
             </div>
-            <button type="button" onClick={onManageCategories} aria-label="Categorías" style={botonRedondoPM}>
-              <Folder style={{ width: 18, height: 18, color: '#fff' }} />
-            </button>
+            {puedeCategorias && (
+              <button type="button" onClick={onManageCategories} aria-label="Categorías" style={botonRedondoPM}>
+                <Folder style={{ width: 18, height: 18, color: '#fff' }} />
+              </button>
+            )}
             <button type="button" onClick={() => handleOpenDialog()} aria-label="Nuevo producto" style={{ ...botonRedondoPM, background: '#fff' }}>
               <Plus style={{ width: 20, height: 20, color: '#0047BA' }} />
             </button>
@@ -1099,8 +1109,12 @@ export function ProductManagement({ accessToken, onBack, onManageCategories }: P
                   y llevaba a la pantalla equivocada). */}
               {categories.length === 0 && (
                 <p style={{ fontSize: 13, color: IOS_PM.secundario, margin: '-14px 16px 22px' }}>
-                  No hay categorías.{' '}
-                  <button type="button" onClick={onManageCategories} style={{ color: IOS_PM.azul, background: 'none', border: 'none', padding: 0, fontSize: 13 }}>Crear una</button>
+                  No hay categorías.{puedeCategorias && (
+                    <>
+                      {' '}
+                      <button type="button" onClick={onManageCategories} style={{ color: IOS_PM.azul, background: 'none', border: 'none', padding: 0, fontSize: 13 }}>Crear una</button>
+                    </>
+                  )}
                 </p>
               )}
 
@@ -1207,7 +1221,7 @@ export function ProductManagement({ accessToken, onBack, onManageCategories }: P
         product={detalleProduct}
         accessToken={accessToken}
         onOpenChange={(abierto) => { if (!abierto) setDetalleProduct(null); }}
-        esAdmin={esAdmin}
+        puedeVerKardex={puedeVerKardex}
         onEditar={(p) => { setDetalleProduct(null); handleOpenDialog(p); }}
         onAjustarStock={(p) => { setDetalleProduct(null); setStockProduct(p); }}
         onReceta={(p) => { setDetalleProduct(null); setRecetaDe(p); setRecetaOrigen('ficha'); }}

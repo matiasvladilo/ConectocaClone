@@ -60,6 +60,28 @@ test('A-09: un local no puede escribir productos (antes no había chequeo de rol
   assert.equal(tienePermiso(production, 'productos.escribir'), true);
 });
 
+// Pedido explícito: dispatch maneja la mercadería de la Distribuidora y pausa
+// los productos fuera de temporada. El test fija el alcance REAL del permiso
+// (no solo pausar) para que quede escrito que incluye precios y borrado: si
+// algún día eso hay que angostar, este test es el que tiene que fallar.
+test('dispatch puede gestionar productos y ver su kardex', () => {
+  assert.equal(tienePermiso(dispatch, 'productos.escribir'), true);
+  assert.equal(tienePermiso(dispatch, 'productos.kardex'), true);
+});
+
+test('abrirle productos a dispatch NO le abrió el resto de la administración', () => {
+  for (const permiso of ['categorias.gestionar', 'areas.gestionar', 'recetas.leer', 'materias_primas.gestionar', 'negocio.ver_miembros'] as const) {
+    assert.equal(tienePermiso(dispatch, permiso), false, `dispatch no debería tener ${permiso}`);
+  }
+});
+
+test('abrirle productos a dispatch NO se lo abrió a local ni a worker', () => {
+  for (const perfil of [local, worker]) {
+    assert.equal(tienePermiso(perfil, 'productos.escribir'), false, `${perfil.role} no debería escribir productos`);
+    assert.equal(tienePermiso(perfil, 'productos.kardex'), false, `${perfil.role} no debería ver el kardex`);
+  }
+});
+
 test('A-03: leer una receta exige el mismo rol que modificarla', () => {
   for (const perfil of [local, worker, dispatch]) {
     assert.equal(tienePermiso(perfil, 'recetas.leer'), false, `${perfil.role} no debería leer recetas`);

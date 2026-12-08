@@ -15,8 +15,13 @@ interface ProductDetailDialogProps {
   onAjustarStock: (product: Product) => void;
   onReceta: (product: Product) => void;
   onEliminar: (product: Product) => void;
-  /** El endpoint de movimientos de stock es admin-only; la fila se oculta para el resto. */
-  esAdmin: boolean;
+  /**
+   * ¿Puede ver el kardex? Es el permiso `productos.kardex` del servidor
+   * (admin, production y dispatch), no un rol: antes esta fila miraba
+   * `role === 'admin'` y le escondía los movimientos a `production`, que sí
+   * los tenía permitidos del lado del servidor.
+   */
+  puedeVerKardex: boolean;
 }
 
 type ContenidoProps = Omit<ProductDetailDialogProps, 'product' | 'onOpenChange'> & {
@@ -72,7 +77,7 @@ function FichaContenido({
   onAjustarStock,
   onReceta,
   onEliminar,
-  esAdmin,
+  puedeVerKardex,
   onCerrar,
 }: ContenidoProps & { onCerrar: () => void }) {
   const esIlimitado = product.unlimitedStock === true || product.stock === -1;
@@ -186,7 +191,7 @@ function FichaContenido({
             <span style={{ fontSize: 15, color: IOS.secundario }}>{recetaCount} ingrediente{recetaCount !== 1 ? 's' : ''}</span>
             <ChevronRight style={{ width: 18, height: 18, color: '#C7C7CC' }} />
           </button>
-          {esAdmin && (
+          {puedeVerKardex && (
             <>
               {separador(46)}
               <button type="button" className="fila-ios" style={fila} onClick={verMovimientos} aria-expanded={!!movimientos}>

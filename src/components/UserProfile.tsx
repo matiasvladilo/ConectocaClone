@@ -36,6 +36,7 @@ import { impresionAutomaticaActiva, guardarImpresionAutomatica } from '../utils/
 import { MembersPanel } from './MembersPanel';
 import { PrivacidadPanel } from './PrivacidadPanel';
 import { cuentaAPI } from '../utils/api';
+import { puedeGestionarProductos } from '../utils/productPermissions';
 
 /**
  * Panel "Mi cuenta": se abre desde el botón ☰ del inicio y se desliza desde la
@@ -366,14 +367,14 @@ export function UserProfile({ user, isOpen, onClose, onLogout, onUpdateProfile, 
   const accesos = [
     esAdmin && onViewDispatch && { label: 'Despacho', icon: Truck, color: IOS.azul, onClick: onViewDispatch },
     esAdminOProduccion && onViewAnalytics && { label: 'Analíticas', icon: BarChart3, color: IOS.indigo, onClick: onViewAnalytics },
-    esAdminOProduccion && onViewDistribution && { label: 'Distribuidora', icon: Boxes, color: IOS.turquesa, onClick: onViewDistribution },
+    puedeGestionarProductos(user.role) && onViewDistribution && { label: 'Distribuidora', icon: Boxes, color: IOS.turquesa, onClick: onViewDistribution },
     esAdmin && onViewComplaints && { label: 'Reclamos', icon: MessageSquare, color: IOS.rojo, onClick: onViewComplaints, badge: pendingComplaintsCount },
     esAdmin && onManageAttendance && { label: 'Asistencia', icon: Clock, color: IOS.verde, onClick: onManageAttendance },
   ].filter(Boolean) as { label: string; icon: LucideIcon; color: string; onClick: () => void; badge?: number }[];
 
   const accesosProduccion = [
     esAdmin && onManageProductionAreas && { label: 'Áreas de producción', icon: Factory, color: IOS.naranja, onClick: onManageProductionAreas },
-    esAdminOProduccion && onManageProducts && { label: 'Productos', icon: Package, color: IOS.amarillo, onClick: onManageProducts },
+    puedeGestionarProductos(user.role) && onManageProducts && { label: 'Productos', icon: Package, color: IOS.amarillo, onClick: onManageProducts },
     esAdminOProduccion && onManageIngredients && { label: 'Materia prima', icon: Warehouse, color: IOS.morado, onClick: onManageIngredients },
     esAdminOProduccion && onManageProductIngredients && { label: 'Recetas', icon: ChefHat, color: IOS.rosa, onClick: onManageProductIngredients },
   ].filter(Boolean) as { label: string; icon: LucideIcon; color: string; onClick: () => void }[];
