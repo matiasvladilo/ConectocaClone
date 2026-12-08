@@ -36,6 +36,7 @@ import { Badge } from './ui/badge';
 import { Separator } from './ui/separator';
 import { canEditOrder } from '../utils/orderPermissions';
 import { productoUsaLotes } from '../utils/productLots';
+import { estaActivo } from '../utils/productoPausado';
 
 
 interface EditOrderDialogProps {
@@ -294,7 +295,14 @@ export function EditOrderDialog({
         }
     };
 
+    // Este selector es el segundo camino para meter un producto en un pedido
+    // (el otro es NewOrderForm), así que también excluye los pausados. El
+    // filtro está solo acá y no sobre `products`: las líneas que YA están en el
+    // pedido siguen leyendo de esa lista para su precio y su stock, y un
+    // producto pausado después de armarse el pedido se tiene que poder
+    // despachar y editar igual.
     const filteredProducts = products.filter(p =>
+        estaActivo(p) &&
         p.name.toLowerCase().includes(searchTerm.toLowerCase()) &&
         !orderItems.some(item => item.productId === p.id)
     );

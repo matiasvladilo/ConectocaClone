@@ -4,6 +4,7 @@ import { Package, Pencil, ChevronRight, ChevronDown, ListChecks, History, X, Loa
 import { stockEventsAPI, type Product, type StockEvent } from '../utils/api';
 import { formatCLP } from '../utils/format';
 import { etiquetaMovimiento, SIGNO_MOVIMIENTO } from '../utils/stockEventDisplay';
+import { estaPausado } from '../utils/productoPausado';
 import { toast } from 'sonner';
 
 interface ProductDetailDialogProps {
@@ -77,9 +78,13 @@ function FichaContenido({
   const esIlimitado = product.unlimitedStock === true || product.stock === -1;
   const recetaCount = product.ingredients?.length ?? 0;
   const minimo = product.minStock ?? 10;
-  const estado = esIlimitado ? null : product.stock <= 0 ? 'agotado' : product.stock <= minimo ? 'bajo' : 'ok';
-  const colorEstado = estado === 'agotado' ? IOS.rojo : estado === 'bajo' ? '#FF9500' : '#34C759';
-  const textoEstado = estado === 'agotado' ? 'Agotado' : estado === 'bajo' ? 'Stock bajo' : 'Disponible';
+  // Un pausado no muestra "Agotado" ni "Stock bajo": está fuera de temporada,
+  // así que el aviso de reponer no aplica. El número de stock sigue a la vista
+  // (la mercadería existe y se puede ajustar), solo cambia la etiqueta.
+  const pausado = estaPausado(product);
+  const estado = pausado || esIlimitado ? null : product.stock <= 0 ? 'agotado' : product.stock <= minimo ? 'bajo' : 'ok';
+  const colorEstado = pausado ? IOS.secundario : estado === 'agotado' ? IOS.rojo : estado === 'bajo' ? '#FF9500' : '#34C759';
+  const textoEstado = pausado ? 'Pausado' : estado === 'agotado' ? 'Agotado' : estado === 'bajo' ? 'Stock bajo' : 'Disponible';
 
   const [movimientos, setMovimientos] = useState<StockEvent[] | null>(null);
   const [cargandoMov, setCargandoMov] = useState(false);
@@ -147,7 +152,10 @@ function FichaContenido({
                 <p style={{ fontSize: 26, fontWeight: 700, color: estado === 'agotado' ? IOS.rojo : IOS.texto, fontVariantNumeric: 'tabular-nums', lineHeight: 1.15 }}>{fmt(product.stock)}</p>
                 <p style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 13, color: IOS.secundario, marginTop: 2 }}>
                   <span style={{ width: 7, height: 7, borderRadius: 4, background: colorEstado }} />
-                  {textoEstado} · mínimo {fmt(minimo)}
+                  {/* El mínimo es el umbral del aviso de reponer: en un pausado
+                      no hay aviso, así que mostrarlo solo agrega un número que
+                      no significa nada en ese estado. */}
+                  {pausado ? textoEstado : `${textoEstado} · mínimo ${fmt(minimo)}`}
                 </p>
               </>
             )}

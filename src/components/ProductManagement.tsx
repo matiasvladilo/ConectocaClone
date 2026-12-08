@@ -39,6 +39,7 @@ import { componerNombre, partesVacias, type ProductNameParts } from '../utils/pr
 import { construirPayloadProducto, type ProductFormData } from '../utils/productPayload';
 import { productoUsaLotes } from '../utils/productLots';
 import { alternarStockIlimitado } from '../utils/stockForm';
+import { estaPausado } from '../utils/productoPausado';
 import { ProductIngredientConfig } from './ProductIngredientConfig';
 import { ProductDetailDialog } from './ProductDetailDialog';
 
@@ -70,7 +71,8 @@ const emptyForm: ProductFormData = {
   imageUrl: '',
   productionAreaId: '',
   unlimitedStock: false,
-  allowDecimal: false
+  allowDecimal: false,
+  paused: false
 };
 
 const IOS_PM = {
@@ -96,6 +98,11 @@ export function ProductManagement({ accessToken, onBack, onManageCategories }: P
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategoryFilter, setSelectedCategoryFilter] = useState<string>('all');
+  // Los pausados arrancan ocultos: son los que el negocio decidió sacar de
+  // circulación, así que mezclarlos con el catálogo vivo devuelve el mismo
+  // ruido que la pausa venía a sacar. El interruptor para verlos aparece solo
+  // si hay alguno (ver `hayPausados`).
+  const [verPausados, setVerPausados] = useState(false);
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [formData, setFormData] = useState<ProductFormData>(emptyForm);
@@ -205,7 +212,8 @@ export function ProductManagement({ accessToken, onBack, onManageCategories }: P
         imageUrl: product.imageUrl || '',
         productionAreaId: product.productionAreaId || '',
         unlimitedStock: product.unlimitedStock === true || product.stock === -1,
-        allowDecimal: product.allowDecimal === true
+        allowDecimal: product.allowDecimal === true,
+        paused: estaPausado(product)
       });
     } else {
       setEditingProduct(null);
@@ -478,6 +486,13 @@ export function ProductManagement({ accessToken, onBack, onManageCategories }: P
     ? 'Todas'
     : (categories.find(c => c.id === selectedCategoryFilter)?.name || 'Todas');
 
+  // Cuenta sobre TODO el catálogo, no sobre la categoría filtrada: el
+  // interruptor de "mostrar pausados" vive en la tarjeta de resumen y se usa
+  // para ir a buscarlos, así que esconderlo al cambiar de categoría lo haría
+  // aparecer y desaparecer según dónde esté parado el usuario.
+  const pausados = products.filter(estaPausado);
+  const hayPausados = pausados.length > 0;
+
   // El estado vacío no puede mirar solo la búsqueda: filtrar por una categoría
   // sin productos (con el buscador vacío) también da una lista vacía, y antes
   // el mensaje decía "no hay productos aún" e invitaba a crear el primero
@@ -510,7 +525,11 @@ export function ProductManagement({ accessToken, onBack, onManageCategories }: P
   // contra `editingProduct`, por la misma razón de frescura.
   const enLotes = productoEditado ? productoUsaLotes(productoEditado, categories) : false;
 
-  const filteredProducts = products.filter(p => {
+  // Separado del filtro de pausados para poder contar, abajo, cuántos pausados
+  // quedaron escondidos DENTRO de la búsqueda y la categoría actuales: sin eso,
+  // buscar algo que solo existe pausado daba una lista vacía con el mensaje
+  // "probá con otra búsqueda", mandando a buscar lo que estaba justo ahí.
+  const coincideBusquedaYCategoria = (p: Product) => {
     const q = searchQuery.trim().toLowerCase();
     const matchesSearch = !q ||
       p.name.toLowerCase().includes(q) ||
@@ -522,7 +541,13 @@ export function ProductManagement({ accessToken, onBack, onManageCategories }: P
       || (!!p.categoryId && idsDelFiltro.has(p.categoryId));
 
     return matchesSearch && matchesCategory;
-  });
+  };
+
+  const filteredProducts = products.filter(p => coincideBusquedaYCategoria(p) && (verPausados || !estaPausado(p)));
+
+  const pausadosOcultos = verPausados
+    ? 0
+    : products.filter(p => coincideBusquedaYCategoria(p) && estaPausado(p)).length;
 
   // Las tarjetas de arriba siguen al filtro de categoría (no al buscador): con
   // "Distribuidora" elegida, mostrar los totales de todo el catálogo no decía
@@ -534,7 +559,10 @@ export function ProductManagement({ accessToken, onBack, onManageCategories }: P
   // Bajo = sobre 0 pero en o bajo su mínimo (10 si no tiene uno cargado, igual
   // que Distribuidora). Antes era `stock < 10` fijo e incluía los agotados, así
   // que un producto sin stock contaba dos veces.
-  const conStock = (p: Product) => !p.unlimitedStock && p.stock !== -1;
+  // Un pausado no cuenta como "bajo" ni "agotado": está fuera de temporada, así
+  // que avisar de reponerlo es justo el ruido que la pausa viene a sacar. Sí
+  // sigue contando en Total y en el valor de inventario: la mercadería existe.
+  const conStock = (p: Product) => !estaPausado(p) && !p.unlimitedStock && p.stock !== -1;
   const stats = {
     total: productosDeLaCategoria.length,
     lowStock: productosDeLaCategoria.filter(p => conStock(p) && p.stock > 0 && p.stock <= (p.minStock ?? 10)).length,
@@ -641,6 +669,20 @@ export function ProductManagement({ accessToken, onBack, onManageCategories }: P
             <span style={{ flex: 1, fontSize: 16, color: IOS_PM.texto }}>Valor en stock</span>
             <span style={{ fontSize: 15, color: IOS_PM.secundario, fontVariantNumeric: 'tabular-nums' }}>{loading ? '—' : formatCLP(stats.totalValue)}</span>
           </div>
+          {/* Solo si hay alguno: un negocio que nunca pausa nada no tiene por
+              qué cargar con un control de algo que no usa. */}
+          {hayPausados && (
+            <>
+              <div style={{ height: 0.5, background: IOS_PM.separador, marginLeft: 16 }} />
+              <label htmlFor="ver-pausados" className="fila-ios" style={{ display: 'flex', alignItems: 'center', gap: 8, minHeight: 46, padding: '0 16px', cursor: 'pointer' }}>
+                <span style={{ flex: 1, fontSize: 16, color: IOS_PM.texto }}>
+                  Mostrar pausados
+                  <span style={{ color: IOS_PM.secundario, fontVariantNumeric: 'tabular-nums' }}> ({pausados.length})</span>
+                </span>
+                <Switch id="ver-pausados" checked={verPausados} onCheckedChange={setVerPausados} />
+              </label>
+            </>
+          )}
         </div>
 
         {loading ? (
@@ -650,13 +692,25 @@ export function ProductManagement({ accessToken, onBack, onManageCategories }: P
         ) : filteredProducts.length === 0 ? (
           <div style={{ background: '#fff', borderRadius: 12, padding: '40px 16px', textAlign: 'center' }}>
             <Package style={{ width: 36, height: 36, color: '#C7C7CC', margin: '0 auto 10px' }} />
+            {/* Si lo único que había estaba pausado, el mensaje lo dice y
+                ofrece mostrarlos: "probá con otra búsqueda" mandaría a buscar
+                algo que estaba justo ahí, escondido por un filtro propio. */}
             <p style={{ fontSize: 16, fontWeight: 600, color: IOS_PM.texto }}>
-              {hayFiltroActivo ? 'No se encontraron productos' : 'No hay productos aún'}
+              {pausadosOcultos > 0
+                ? (pausadosOcultos === 1 ? 'Hay 1 producto pausado' : `Hay ${pausadosOcultos} productos pausados`)
+                : hayFiltroActivo ? 'No se encontraron productos' : 'No hay productos aún'}
             </p>
             <p style={{ fontSize: 14, color: IOS_PM.secundario, marginTop: 2 }}>
-              {hayFiltroActivo ? 'Prueba con otra búsqueda o categoría' : 'Crea tu primer producto para comenzar'}
+              {pausadosOcultos > 0
+                ? 'Están fuera del catálogo y de la reposición'
+                : hayFiltroActivo ? 'Prueba con otra búsqueda o categoría' : 'Crea tu primer producto para comenzar'}
             </p>
-            {!hayFiltroActivo && (
+            {pausadosOcultos > 0 && (
+              <button type="button" onClick={() => setVerPausados(true)} style={{ marginTop: 14, height: 40, padding: '0 18px', borderRadius: 10, border: 'none', background: IOS_PM.azul, color: '#fff', fontSize: 15, fontWeight: 600 }}>
+                Mostrar pausados
+              </button>
+            )}
+            {pausadosOcultos === 0 && !hayFiltroActivo && (
               <button type="button" onClick={() => handleOpenDialog()} style={{ marginTop: 14, height: 40, padding: '0 18px', borderRadius: 10, border: 'none', background: IOS_PM.azul, color: '#fff', fontSize: 15, fontWeight: 600 }}>
                 Crear producto
               </button>
@@ -679,9 +733,16 @@ export function ProductManagement({ accessToken, onBack, onManageCategories }: P
               {filteredProducts.map((product) => {
                 const esIlimitado = product.unlimitedStock || product.stock === -1;
                 const minimo = product.minStock ?? 10;
+                const pausado = estaPausado(product);
                 const estado = esIlimitado ? 'ilimitado' : product.stock <= 0 ? 'agotado' : product.stock <= minimo ? 'bajo' : 'ok';
-                const colorEstado = estado === 'agotado' ? IOS_PM.rojo : estado === 'bajo' ? '#FF9500' : estado === 'ok' ? '#34C759' : IOS_PM.secundario;
-                const textoStock = esIlimitado ? 'Sin límite' : product.stock <= 0 ? 'Sin stock' : `${product.stock.toLocaleString('es-CL', { maximumFractionDigits: 2 })} en stock`;
+                // Un pausado no muestra su estado de stock: "Sin stock" en rojo
+                // sobre algo que está fuera de temporada es precisamente la
+                // alarma falsa que la pausa viene a apagar. El stock real sigue
+                // visible en la ficha y en Ajustar stock.
+                const colorEstado = pausado ? IOS_PM.secundario
+                  : estado === 'agotado' ? IOS_PM.rojo : estado === 'bajo' ? '#FF9500' : estado === 'ok' ? '#34C759' : IOS_PM.secundario;
+                const textoStock = pausado ? 'Pausado'
+                  : esIlimitado ? 'Sin límite' : product.stock <= 0 ? 'Sin stock' : `${product.stock.toLocaleString('es-CL', { maximumFractionDigits: 2 })} en stock`;
                 return (
                   // Toda la tarjeta abre la ficha (editar, ajustar stock y archivar
                   // viven ahí). Botón real para teclado y lectores de pantalla.
@@ -701,11 +762,19 @@ export function ProductManagement({ accessToken, onBack, onManageCategories }: P
                   >
                     {/* Cuadrado que la foto llena (cover): con contain, cada foto dejaba
                         franjas grises distintas según su forma y la grilla se veía despareja. */}
-                    <div style={{ width: '100%', aspectRatio: '1 / 1', background: '#F2F2F7', display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
+                    <div style={{ position: 'relative', width: '100%', aspectRatio: '1 / 1', background: '#F2F2F7', display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
+                      {/* Se atenúa la foto y no la tarjeta entera: con la tarjeta
+                          en opacidad baja, la propia etiqueta "Pausado" y el
+                          nombre quedaban ilegibles. */}
                       {product.imageUrl ? (
-                        <img src={product.imageUrl} alt={product.name} loading="lazy" style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
+                        <img src={product.imageUrl} alt={product.name} loading="lazy" style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block', opacity: pausado ? 0.4 : 1 }} />
                       ) : (
-                        <Package style={{ width: 30, height: 30, color: '#C7C7CC' }} />
+                        <Package style={{ width: 30, height: 30, color: '#C7C7CC', opacity: pausado ? 0.4 : 1 }} />
+                      )}
+                      {pausado && (
+                        <span style={{ position: 'absolute', top: 6, left: 6, padding: '2px 7px', borderRadius: 6, background: 'rgba(60, 60, 67, 0.75)', color: '#fff', fontSize: 11, fontWeight: 600, lineHeight: 1.45 }}>
+                          Pausado
+                        </span>
                       )}
                     </div>
                     <div style={{ padding: '8px 10px 10px', display: 'flex', flexDirection: 'column', flex: 1 }}>
@@ -955,7 +1024,7 @@ export function ProductManagement({ accessToken, onBack, onManageCategories }: P
                     onCheckedChange={(checked) => setFormData(prev => alternarStockIlimitado(prev, checked))}
                   />
                 </FilaPM>
-                <FilaPM>
+                <FilaPM separador>
                   <label htmlFor="allow-decimal" style={{ flex: 1, cursor: 'pointer', padding: '6px 0' }}>
                     <span style={{ display: 'block', fontSize: 16, color: IOS_PM.texto }}>Venta por fracción</span>
                     <span style={{ display: 'block', fontSize: 12, color: IOS_PM.secundario }}>Permite cantidades como 0,5 o 1,5</span>
@@ -964,6 +1033,25 @@ export function ProductManagement({ accessToken, onBack, onManageCategories }: P
                     id="allow-decimal"
                     checked={formData.allowDecimal}
                     onCheckedChange={(checked) => setFormData({ ...formData, allowDecimal: checked })}
+                  />
+                </FilaPM>
+                {/* El switch se enuncia en positivo ("activo") porque es el
+                    estado normal: dejarlo como "Pausar producto" obligaría a
+                    leer un switch apagado como "no pausado". El estado interno
+                    sí es `paused`, que es lo que entiende el backend. */}
+                <FilaPM>
+                  <label htmlFor="product-active" style={{ flex: 1, cursor: 'pointer', padding: '6px 0' }}>
+                    <span style={{ display: 'block', fontSize: 16, color: IOS_PM.texto }}>Producto activo</span>
+                    <span style={{ display: 'block', fontSize: 12, color: IOS_PM.secundario }}>
+                      {formData.paused
+                        ? 'Pausado: no se vende ni se repone. Conserva receta, precio e historial.'
+                        : 'Pausalo si está fuera de temporada, en vez de eliminarlo'}
+                    </span>
+                  </label>
+                  <Switch
+                    id="product-active"
+                    checked={!formData.paused}
+                    onCheckedChange={(checked) => setFormData({ ...formData, paused: !checked })}
                   />
                 </FilaPM>
               </SeccionPM>

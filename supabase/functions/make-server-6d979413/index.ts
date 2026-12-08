@@ -129,6 +129,12 @@ function toProduct(r: any, lotsValue?: number) {
     minStock: r.min_stock != null ? Number(r.min_stock) : undefined,
     unlimitedStock: r.unlimited_stock,
     trackStock: r.track_stock,
+    // null = activo. Con fecha, el producto está pausado ("fuera de temporada"):
+    // sigue listándose en Gestión de productos para poder reactivarlo, pero el
+    // cliente lo saca del catálogo de venta y de la reposición. Se expone
+    // siempre —no se filtra en el servidor— porque el historial de pedidos
+    // necesita el producto para mostrar su nombre y su precio.
+    pausedAt: r.paused_at ?? null,
     allowDecimal: r.allow_decimal || false,
     category: r.categories?.name || r.category_name || 'General',
     categoryId: r.category_id,
@@ -1237,7 +1243,10 @@ app.put("/make-server-6d979413/products/:id", async (c) => {
     // registro en el kardex necesita el stock PREVIO para calcular el delta.
     const { data: existing } = await supabaseAdmin
       .from('products')
-      .select('id, business_id, stock, unlimited_stock')
+      // `paused_at` viene para que volver a guardar un producto ya pausado no
+      // le reescriba la fecha: `paused_at` dice "desde cuándo", y cualquier
+      // edición posterior (precio, nombre) la estaría reseteando a hoy.
+      .select('id, business_id, stock, unlimited_stock, paused_at')
       .eq('id', productId)
       .maybeSingle();
 
@@ -1245,7 +1254,7 @@ app.put("/make-server-6d979413/products/:id", async (c) => {
     if (existing.business_id !== profile.businessId) return c.json({ error: 'No tienes permiso' }, 403);
 
     const updates = await c.req.json();
-    const { ingredients, imageUrl, image, name, description, price, stock, categoryId, productionAreaId, unlimitedStock, trackStock, allowDecimal, laborCost, sku, modo, minStock, costoUnitario } = updates;
+    const { ingredients, imageUrl, image, name, description, price, stock, categoryId, productionAreaId, unlimitedStock, trackStock, allowDecimal, laborCost, sku, modo, minStock, costoUnitario, paused } = updates;
 
     let skuNorm: string | undefined;
     if (sku !== undefined) {
@@ -1314,6 +1323,17 @@ app.put("/make-server-6d979413/products/:id", async (c) => {
       updateData.min_stock = minStock === null || minStock === '' ? null : Number(minStock);
     }
     if (skuNorm !== undefined) updateData.sku = skuNorm || null;
+    // Pausar / reactivar. Solo se escribe si el estado CAMBIA: así un guardado
+    // cualquiera sobre un producto ya pausado conserva la fecha original
+    // (ver el comentario del select de `existing`).
+    if (paused !== undefined) {
+      const estaPausado = existing.paused_at != null;
+      if (paused === true && !estaPausado) {
+        updateData.paused_at = new Date().toISOString();
+      } else if (paused !== true && estaPausado) {
+        updateData.paused_at = null;
+      }
+    }
 
     const { data: updated, error: updateErr } = await supabaseAdmin
       .from('products')

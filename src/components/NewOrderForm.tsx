@@ -36,6 +36,7 @@ import { formatCLP } from '../utils/format';
 import { hijasDe, idsDeCategoriaConHijas, raicesDe, recortarCatalogo } from '../utils/categoryTree';
 import { calcularCantidadAgregable } from '../utils/cartStock';
 import { productoUsaLotes } from '../utils/productLots';
+import { estaActivo } from '../utils/productoPausado';
 import { projectId } from '../utils/supabase/info';
 
 // Carga diferida, mismo motivo que en ImageUpload.tsx: no hace falta en la
@@ -193,8 +194,19 @@ export function NewOrderForm({ onBack, onSubmit, accessToken, userRole }: NewOrd
       const apiProducts = await productsAPI.getAll(accessToken);
       console.log('🟢 [NewOrderForm] Products received:', apiProducts?.length || 0, 'products');
 
-      // Transform API products to local format
-      const transformedProducts: Product[] = apiProducts.map(p => ({
+      // Transform API products to local format.
+      //
+      // Los pausados ("fuera de temporada") se descartan acá, antes de entrar
+      // al estado, y no en `productosVisibles`: este componente es el catálogo
+      // de venta entero —búsqueda, filtros por categoría, escaneo de código de
+      // barras, editor rápido—, así que filtrar en un solo punto del render
+      // dejaría los otros caminos vendiendo algo pausado.
+      //
+      // Un pedido en curso NO se rompe: el carrito guarda su propia foto de
+      // cada producto y su refresco (más abajo) conserva el ítem cuando no lo
+      // encuentra en la lista fresca. Pausar saca el producto del catálogo,
+      // nunca del pedido que ya estaba armado.
+      const transformedProducts: Product[] = apiProducts.filter(estaActivo).map(p => ({
         id: p.id,
         name: p.name,
         description: p.description || '',

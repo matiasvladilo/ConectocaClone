@@ -13,6 +13,7 @@ export interface ProductFormData {
   productionAreaId: string;
   unlimitedStock: boolean;
   allowDecimal: boolean;
+  paused: boolean;
 }
 
 interface Params {
@@ -47,6 +48,10 @@ export function construirPayloadProducto({ formData, editingProduct, priceValue,
     unlimitedStock: formData.unlimitedStock,
     trackStock: !formData.unlimitedStock,
     allowDecimal: formData.allowDecimal,
+    // Viaja siempre, también al crear, y no solo cuando cambió: el backend es
+    // idempotente (solo escribe `paused_at` si el estado cambia de verdad), así
+    // que reenviar el valor actual no le resetea la fecha de pausa.
+    paused: formData.paused,
     category: formData.category.trim() || 'General',
     categoryId: formData.categoryId || undefined,
     sku: formData.sku.trim(),

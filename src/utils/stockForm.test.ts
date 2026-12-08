@@ -16,6 +16,7 @@ const form: ProductFormData = {
   productionAreaId: '',
   unlimitedStock: false,
   allowDecimal: false,
+  paused: false,
 };
 
 test('marcar ilimitado NO destruye el stock cargado', () => {

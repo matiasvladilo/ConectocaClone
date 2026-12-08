@@ -15,6 +15,7 @@ const formBase: ProductFormData = {
   productionAreaId: 'area-1',
   unlimitedStock: false,
   allowDecimal: false,
+  paused: false,
 };
 
 const productoBase = {
@@ -169,6 +170,37 @@ test('categoryId vacío viaja como undefined (no borra la categoría)', () => {
     enLotes: false,
   });
   assert.equal(payload.categoryId, undefined);
+});
+
+test('el switch de pausa viaja como `paused`', () => {
+  const pausado = construirPayloadProducto({
+    formData: { ...formBase, paused: true },
+    editingProduct: productoBase,
+    priceValue: 2500,
+    enLotes: false,
+  });
+  assert.equal(pausado.paused, true);
+
+  const activo = construirPayloadProducto({
+    formData: formBase,
+    editingProduct: productoBase,
+    priceValue: 2500,
+    enLotes: false,
+  });
+  assert.equal(activo.paused, false);
+});
+
+// `paused` viaja SIEMPRE (no condicionado a que haya cambiado) porque el
+// backend lo trata como idempotente: solo escribe `paused_at` si el estado
+// cambia, así que reenviar el valor actual no reescribe la fecha de pausa.
+test('al crear, paused también viaja (un producto nace activo)', () => {
+  const payload = construirPayloadProducto({
+    formData: formBase,
+    editingProduct: null,
+    priceValue: 2500,
+    enLotes: false,
+  });
+  assert.equal(payload.paused, false);
 });
 
 test('al editar un producto en alcance de lotes, no manda price', () => {

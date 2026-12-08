@@ -9,6 +9,7 @@ import { formatCLP } from '../utils/format';
 import { formatDateCL } from '../utils/dateUtils';
 import { idsDeCategoriaConHijas } from '../utils/categoryTree';
 import { etiquetaMovimiento, SIGNO_MOVIMIENTO } from '../utils/stockEventDisplay';
+import { estaPausado } from '../utils/productoPausado';
 import { exportarLibroExcel } from '../utils/descargarArchivo';
 
 /**
@@ -48,8 +49,14 @@ export const MIN_STOCK_POR_DEFECTO = 10;
 /**
  * Los productos de stock ilimitado no se reponen, así que no participan del
  * panel: devuelve null para que el llamador los excluya.
+ *
+ * Lo mismo con los pausados: un producto fuera de temporada no se repone, y
+ * dejarlo participar lo mostraría como "agotado" para siempre —justo el ruido
+ * que la pausa viene a sacar—. Excluirlo acá y no en cada vista lo saca del
+ * listado y de los contadores de estado de una sola vez.
  */
 export function calcularEstadoStock(product: Product): EstadoStock | null {
+  if (estaPausado(product)) return null;
   if (product.unlimitedStock === true || product.stock === -1 || product.trackStock === false) {
     return null;
   }

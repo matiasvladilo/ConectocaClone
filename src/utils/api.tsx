@@ -50,6 +50,11 @@ export interface Product {
   minStock?: number; // Umbral de "stock bajo" por SKU. undefined = usar el default del panel.
   unlimitedStock?: boolean; // New: If true, stock is not controlled
   trackStock?: boolean; // Legacy: If false, stock is not controlled
+  // Fecha en que se pausó el producto ("fuera de temporada"), o null si está
+  // activo. Un pausado sigue viniendo en GET /products —lo necesitan Gestión
+  // de productos para reactivarlo y el historial para mostrar su nombre—, así
+  // que cada pantalla que venda o reponga tiene que filtrarlo.
+  pausedAt?: string | null;
   category?: string;
   categoryId?: string;
   sku?: string; // SKU / código de barras (EAN-13, UPC, Code128...). Opcional, único por negocio.
@@ -657,7 +662,11 @@ export const productsAPI = {
   // ajuste que el backend usa para clasificar el movimiento en el kardex y
   // para crear el lote cuando corresponde. No se persisten tal cual en
   // products (costoUnitario pasa a ser el costo del lote nuevo).
-  update: async (token: string, productId: string, updates: Partial<Product> & { ingredients?: Array<{ ingredientId: string; quantity: number }>; modo?: 'sumar' | 'total'; costoUnitario?: number }): Promise<Product> => {
+  // `paused` es un comando, no el campo: el producto guarda `pausedAt` (una
+  // fecha) y el backend la escribe o la borra según este booleano. Por eso va
+  // declarado aparte y no sale de `Partial<Product>`. Omitirlo deja la pausa
+  // como estaba.
+  update: async (token: string, productId: string, updates: Partial<Product> & { ingredients?: Array<{ ingredientId: string; quantity: number }>; modo?: 'sumar' | 'total'; costoUnitario?: number; paused?: boolean }): Promise<Product> => {
     const response = await fetchAPI(`/products/${productId}`, {
       method: 'PUT',
       body: JSON.stringify(updates),
