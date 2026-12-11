@@ -4,6 +4,7 @@ import { Order } from '../App';
 import { Button } from './ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from './ui/dialog';
 import { formatCLP } from '../utils/format';
+import { ordenarPorCategoria } from '../utils/ordenarGuia';
 import {
   Printer,
   Package,
@@ -37,6 +38,10 @@ export function StandardDeliveryGuideContent({
 }: Omit<StandardDeliveryGuideProps, 'open'>) {
   const [isPrinting, setIsPrinting] = useState(false);
   const printRef = useRef<HTMLDivElement>(null);
+
+  // Mismo orden que la guía térmica: agrupado por categoría. La vista previa y
+  // la versión que se imprime comparten esta lista para que no puedan diferir.
+  const productos = ordenarPorCategoria(order.products || []);
 
   const handlePrint = () => {
     setIsPrinting(true);
@@ -194,8 +199,8 @@ export function StandardDeliveryGuideContent({
                 </tr>
               </thead>
               <tbody>
-                {order.products && order.products.length > 0 ? (
-                  order.products.map((product, index) => (
+                {productos.length > 0 ? (
+                  productos.map((product, index) => (
                     <tr key={index} className="border-b border-gray-200">
                       <td className="py-3 px-4 text-sm text-gray-900">{product.quantity}</td>
                       <td className="py-3 px-4 text-sm text-gray-900 font-medium">{product.name}</td>
@@ -395,8 +400,8 @@ export function StandardDeliveryGuideContent({
                   </tr>
                 </thead>
                 <tbody>
-                  {order.products && order.products.length > 0 ? (
-                    order.products.map((product, index) => (
+                  {productos.length > 0 ? (
+                    productos.map((product, index) => (
                       <tr key={index} className="border-b border-gray-300">
                         <td className="py-3 px-4 text-sm text-gray-900" style={{ padding: '10px 8px', border: '1px solid #333' }}>{product.quantity}</td>
                         <td className="py-3 px-4 text-sm text-gray-900 font-medium" style={{ padding: '10px 8px', border: '1px solid #333' }}>{product.name}</td>

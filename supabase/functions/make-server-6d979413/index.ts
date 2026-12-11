@@ -265,6 +265,11 @@ function toOrderItem(r: any) {
     productionAreaColor: r.production_area?.color || null,
     productionAreaIcon: r.production_area?.icon || null,
     areaStatus: r.area_status,
+    // Categoría propia del producto (la hoja: "Bebidas y Aguas", no la raíz
+    // "DISTRIBUIDORA"). Es con lo que la guía de despacho agrupa las líneas;
+    // viene por el producto porque order_items no guarda la categoría, y queda
+    // en null para las líneas libres (sin product_id).
+    categoryName: r.product?.category?.name || null,
   };
 }
 
@@ -1995,7 +2000,7 @@ app.get("/make-server-6d979413/orders", async (c) => {
 
     let query = supabaseAdmin
       .from('orders')
-      .select('*, order_items(*, production_area:production_areas(name, color, icon))', { count: 'exact' })
+      .select('*, order_items(*, production_area:production_areas(name, color, icon), product:products(category:categories(name)))', { count: 'exact' })
       .eq('business_id', profile.businessId)
       .order('created_at', { ascending: false });
 
@@ -2062,7 +2067,7 @@ app.get("/make-server-6d979413/orders/:id", async (c) => {
     const orderId = c.req.param('id');
     const { data: order } = await supabaseAdmin
       .from('orders')
-      .select('*, order_items(*, production_area:production_areas(name, color, icon))')
+      .select('*, order_items(*, production_area:production_areas(name, color, icon), product:products(category:categories(name)))')
       .eq('id', orderId)
       .maybeSingle();
 
@@ -2169,7 +2174,7 @@ app.put("/make-server-6d979413/orders/:id", async (c) => {
 
     const { data: fullOrder } = await supabaseAdmin
       .from('orders')
-      .select('*, order_items(*, production_area:production_areas(name, color, icon))')
+      .select('*, order_items(*, production_area:production_areas(name, color, icon), product:products(category:categories(name)))')
       .eq('id', orderId)
       .single();
 
@@ -2228,7 +2233,7 @@ app.put("/make-server-6d979413/orders/:id/status", async (c) => {
 
     const { data: fullOrder } = await supabaseAdmin
       .from('orders')
-      .select('*, order_items(*, production_area:production_areas(name, color, icon))')
+      .select('*, order_items(*, production_area:production_areas(name, color, icon), product:products(category:categories(name)))')
       .eq('id', orderId)
       .single();
 
@@ -2310,7 +2315,7 @@ app.put("/make-server-6d979413/orders/:id/area-status", async (c) => {
 
     const { data: fullOrder } = await supabaseAdmin
       .from('orders')
-      .select('*, order_items(*, production_area:production_areas(name, color, icon))')
+      .select('*, order_items(*, production_area:production_areas(name, color, icon), product:products(category:categories(name)))')
       .eq('id', orderId)
       .single();
 

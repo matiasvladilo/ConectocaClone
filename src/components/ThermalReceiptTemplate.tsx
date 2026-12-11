@@ -1,6 +1,7 @@
 import React from 'react';
 import { Order } from '../App';
 import { formatCLP } from '../utils/format';
+import { ordenarPorCategoria } from '../utils/ordenarGuia';
 import logo from '../assets/logo.png';
 
 interface ThermalReceiptTemplateProps {
@@ -38,6 +39,11 @@ export const ThermalReceiptTemplate = ({
     };
 
     const cantidadProductos = order.products && order.products.length > 0 ? order.products.length : 1;
+
+    // Agrupadas por categoría: sin esto las líneas salen en el orden arbitrario
+    // en que Postgres las devuelve, y dos impresiones del mismo pedido quedan
+    // barajadas entre sí (pasa después de cada edición). Ver ordenarGuia.ts.
+    const productos = ordenarPorCategoria(order.products || []);
 
     return (
         <div style={{
@@ -142,8 +148,8 @@ export const ThermalReceiptTemplate = ({
                     </tr>
                 </thead>
                 <tbody>
-                    {order.products && order.products.length > 0 ? (
-                        order.products.map((p, i) => (
+                    {productos.length > 0 ? (
+                        productos.map((p, i) => (
                             <tr key={i} style={{ borderBottom: '1px dotted #ccc' }}>
                                 <td style={{ padding: '4px 4px 4px 0', textAlign: 'right', verticalAlign: 'top', color: '#555' }}>
                                     {i + 1}

@@ -92,6 +92,9 @@ export interface Order {
     productionAreaName?: string;
     productionAreaColor?: string;
     productionAreaIcon?: string;
+    // Categoría del producto, para agrupar la guía de despacho. Ver
+    // ordenarGuia.ts.
+    categoryName?: string | null;
   }>;
   total?: number;
   notes?: string;
