@@ -405,8 +405,13 @@ export function NewOrderForm({ onBack, onSubmit, accessToken, userRole }: NewOrd
         const step = (item as any).allowDecimal ? 0.5 : 1;
         const newQuantity = Math.round((item.quantity + delta * step) * 100) / 100;
 
-        // Check if new quantity exceeds stock (handle unlimited stock -1)
-        if (newQuantity > item.stock && item.stock !== -1 && item.trackStock) {
+        // El tope de stock sólo frena cuando se SUMA. Si otro local se llevó el
+        // stock mientras este armaba su pedido, la cantidad que ya está en el
+        // carrito queda por encima del stock fresco (ej: 2 en el carrito, 0 en
+        // stock); con la comparación a secas el "−" también quedaba bloqueado
+        // (1 > 0) y el producto no se podía bajar ni sacar: el pedido entero se
+        // trababa. Bajar siempre acerca al stock, así que siempre se permite.
+        if (delta > 0 && newQuantity > item.stock && item.stock !== -1 && item.trackStock) {
           toast.error(`Solo hay ${item.stock} unidades disponibles en stock`);
           return item;
         }
@@ -424,7 +429,10 @@ export function NewOrderForm({ onBack, onSubmit, accessToken, userRole }: NewOrd
     const rounded = Math.round(parsed * 100) / 100;
     setCart(prev => prev.map(item => {
       if (item.id !== productId) return item;
-      if (rounded > item.stock && item.stock !== -1 && item.trackStock) {
+      // Mismo criterio que el stepper: si la cantidad ya estaba por encima del
+      // stock (se lo llevó otro local), tipear un número MENOR siempre se
+      // acepta aunque siga por encima; si no, el campo también quedaba trabado.
+      if (rounded > item.stock && rounded > item.quantity && item.stock !== -1 && item.trackStock) {
         toast.error(`Solo hay ${item.stock} unidades disponibles en stock`);
         return item;
       }
@@ -720,7 +728,11 @@ export function NewOrderForm({ onBack, onSubmit, accessToken, userRole }: NewOrd
   const renderStepper = (item: CartItem, grande = false) => {
     const permiteDecimal = !!(item as any).allowDecimal;
     const minimo = permiteDecimal ? 0.5 : 1;
-    const enMinimo = item.quantity <= minimo;
+    // Sin stock (se lo llevó otro local mientras este armaba el pedido): el "−"
+    // pasa directo a tacho, porque no hay ninguna cantidad válida a la que
+    // bajar y lo único que se puede hacer con el producto es sacarlo.
+    const sinStock = item.trackStock !== false && item.stock !== -1 && item.stock <= 0;
+    const enMinimo = item.quantity <= minimo || sinStock;
     const enTope = item.trackStock !== false && item.stock !== -1 && item.quantity >= item.stock;
     const alto = grande ? 34 : 32;
     const boton = (deshabilitado: boolean): React.CSSProperties => ({
@@ -1103,6 +1115,7 @@ export function NewOrderForm({ onBack, onSubmit, accessToken, userRole }: NewOrd
                         <div style={{ background: IOS.tarjeta, borderRadius: 12, overflow: 'hidden' }}>
                           {cart.map((item, i) => {
                             const atLimit = item.trackStock !== false && item.stock !== -1 && item.quantity >= item.stock;
+                            const sobreStock = item.trackStock !== false && item.stock !== -1 && item.quantity > item.stock;
                             const previewVigente = lotPreviews[item.id]?.quantity === item.quantity ? lotPreviews[item.id] : null;
                             const precioMixto = previewVigente !== null && previewVigente.precioUnitario !== item.price;
                             return (
@@ -1122,9 +1135,13 @@ export function NewOrderForm({ onBack, onSubmit, accessToken, userRole }: NewOrd
                                       <p style={{ fontSize: 12, color: IOS.azul }}>Precio promedio por stock de distinto costo</p>
                                     )}
                                     {atLimit && (
-                                      <p style={{ fontSize: 12, color: '#FF9500', display: 'flex', alignItems: 'center', gap: 4 }}>
+                                      <p style={{ fontSize: 12, color: sobreStock ? '#FF3B30' : '#FF9500', display: 'flex', alignItems: 'center', gap: 4 }}>
                                         <AlertCircle style={{ width: 12, height: 12 }} />
-                                        Máximo disponible
+                                        {sobreStock
+                                          ? (item.stock <= 0
+                                              ? 'Ya no queda stock: elimina el producto'
+                                              : `Quedan solo ${item.stock}: reduce la cantidad`)
+                                          : 'Máximo disponible'}
                                       </p>
                                     )}
                                   </div>
