@@ -1,5 +1,5 @@
-import { useState, useRef, lazy, Suspense } from 'react';
-import { Camera, Upload, X, Image as ImageIcon } from 'lucide-react';
+import { useState, useRef, useEffect, lazy, Suspense } from 'react';
+import { Camera, Upload, X, Image as ImageIcon, ClipboardPaste } from 'lucide-react';
 import { toast } from 'sonner';
 import { projectId } from '../utils/supabase/info';
 
@@ -79,14 +79,9 @@ export function ImageUpload({ value, onChange, label = "Imagen del producto", ac
     }
   };
 
-  const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    // Resetear el input inmediatamente: si el usuario cancela el editor y vuelve
-    // a elegir EL MISMO archivo, sin esto el navegador no dispara onChange
-    // (el value no cambió) y no pasaría nada.
-    e.target.value = '';
-    if (!file) return;
-
+  // Punto de entrada único para una imagen nueva, venga del selector de
+  // archivos, de la cámara o del portapapeles.
+  const aceptarArchivo = (file: File) => {
     // Misma validación que hacía uploadImage, pero antes de abrir el editor
     // (no tiene sentido dejar recortar un archivo que se va a rechazar después).
     if (!file.type.startsWith('image/')) {
@@ -100,6 +95,55 @@ export function ImageUpload({ value, onChange, label = "Imagen del producto", ac
 
     setPendingFile(file);
     setCropDialogOpen(true);
+  };
+
+  const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    // Resetear el input inmediatamente: si el usuario cancela el editor y vuelve
+    // a elegir EL MISMO archivo, sin esto el navegador no dispara onChange
+    // (el value no cambió) y no pasaría nada.
+    e.target.value = '';
+    if (!file) return;
+    aceptarArchivo(file);
+  };
+
+  // Ctrl/Cmd+V en cualquier parte del formulario: si el portapapeles trae una
+  // imagen (captura de pantalla, "copiar imagen" desde otra pestaña), la toma.
+  // Si trae texto no hace nada, así que pegar en los campos de texto del
+  // formulario sigue funcionando igual.
+  useEffect(() => {
+    const onPaste = (e: ClipboardEvent) => {
+      if (uploading || cropDialogOpen) return;
+      const items = Array.from(e.clipboardData?.items || []);
+      const item = items.find((i) => i.kind === 'file' && i.type.startsWith('image/'));
+      if (!item) return;
+      const file = item.getAsFile();
+      if (!file) return;
+      e.preventDefault();
+      aceptarArchivo(file);
+    };
+    document.addEventListener('paste', onPaste);
+    return () => document.removeEventListener('paste', onPaste);
+  }, [uploading, cropDialogOpen]);
+
+  // Botón "Pegar imagen": en el teléfono no hay Ctrl+V, y en el escritorio
+  // mucha gente no sabe que puede pegar si no se lo decimos.
+  const pegarDesdePortapapeles = async () => {
+    try {
+      const items = await navigator.clipboard.read();
+      for (const item of items) {
+        const tipo = item.types.find((t) => t.startsWith('image/'));
+        if (!tipo) continue;
+        const blob = await item.getType(tipo);
+        const ext = tipo.split('/')[1] || 'png';
+        aceptarArchivo(new File([blob], `pegado.${ext}`, { type: tipo }));
+        return;
+      }
+      toast.error('No hay ninguna imagen copiada');
+    } catch {
+      // Safari/Firefox o permiso denegado: el atajo de teclado sí funciona.
+      toast.error('Copiá una imagen y pegala con Ctrl+V (Cmd+V en Mac)');
+    }
   };
 
   const handleCropComplete = (croppedFile: File) => {
@@ -123,6 +167,7 @@ export function ImageUpload({ value, onChange, label = "Imagen del producto", ac
     fontSize: 16, color: '#007AFF', cursor: 'pointer',
   };
   const separador = <div style={{ height: 0.5, background: 'rgba(60,60,67,0.18)', marginLeft: 16 }} />;
+  const puedeLeerPortapapeles = typeof navigator !== 'undefined' && !!navigator.clipboard?.read;
 
   return (
     <div>
@@ -140,7 +185,7 @@ export function ImageUpload({ value, onChange, label = "Imagen del producto", ac
         <div style={{ minWidth: 0 }}>
           <p style={{ fontSize: 16, color: '#000' }}>{label}</p>
           <p style={{ fontSize: 13, color: '#8E8E93' }}>
-            {uploading ? 'Subiendo…' : previewUrl ? 'Así se ve en el catálogo' : 'JPG o PNG, hasta 5 MB'}
+            {uploading ? 'Subiendo…' : previewUrl ? 'Así se ve en el catálogo' : 'JPG o PNG, hasta 5 MB · podés pegar con Ctrl+V'}
           </p>
         </div>
       </div>
@@ -154,6 +199,15 @@ export function ImageUpload({ value, onChange, label = "Imagen del producto", ac
         <Upload style={{ width: 18, height: 18 }} />
         Elegir de la galería
       </button>
+      {puedeLeerPortapapeles && (
+        <>
+          {separador}
+          <button type="button" className="fila-ios" style={fila} onClick={pegarDesdePortapapeles} disabled={uploading}>
+            <ClipboardPaste style={{ width: 18, height: 18 }} />
+            Pegar imagen copiada
+          </button>
+        </>
+      )}
       {previewUrl && (
         <>
           {separador}
