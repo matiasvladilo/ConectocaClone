@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from './ui/dialog';
 import { Package, Pencil, ChevronRight, ChevronDown, ListChecks, History, X, Loader2 } from 'lucide-react';
-import { stockEventsAPI, type Product, type StockEvent } from '../utils/api';
+import { stockEventsAPI, type Product, type StockEvent, type SalidasIlimitado } from '../utils/api';
 import { formatCLP } from '../utils/format';
 import { etiquetaMovimiento, SIGNO_MOVIMIENTO } from '../utils/stockEventDisplay';
 import { estaPausado } from '../utils/productoPausado';
@@ -109,6 +109,32 @@ function FichaContenido({
     }
   };
 
+  // Ilimitados: no hay kardex, pero sí salidas en pedidos. Se muestran por
+  // local y por período en vez de la lista de movimientos de stock.
+  const [salidas, setSalidas] = useState<SalidasIlimitado | null>(null);
+  const [diasSalidas, setDiasSalidas] = useState(30);
+  const [verTodasLineas, setVerTodasLineas] = useState(false);
+
+  const cargarSalidas = async (dias: number) => {
+    try {
+      setCargandoMov(true);
+      setDiasSalidas(dias);
+      setSalidas(await stockEventsAPI.getSalidasIlimitado(accessToken, product.id, dias));
+    } catch {
+      toast.error('No se pudieron cargar las salidas. Es un error de consulta, no quiere decir que el producto no haya salido.');
+    } finally {
+      setCargandoMov(false);
+    }
+  };
+
+  const verSalidas = () => {
+    if (salidas) { setSalidas(null); setVerTodasLineas(false); return; }
+    cargarSalidas(diasSalidas);
+  };
+
+  const fechaHora = (iso: string) =>
+    new Date(iso).toLocaleString('es-CL', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+
   const separador = (izq = 16) => <div style={{ height: 0.5, background: IOS.separador, marginLeft: izq }} />;
   const fila: React.CSSProperties = { display: 'flex', alignItems: 'center', gap: 12, width: '100%', minHeight: 48, padding: '0 16px', textAlign: 'left', border: 'none' };
 
@@ -194,6 +220,88 @@ function FichaContenido({
           {puedeVerKardex && (
             <>
               {separador(46)}
+              {esIlimitado ? (
+                <>
+                  <button type="button" className="fila-ios" style={fila} onClick={verSalidas} aria-expanded={!!salidas}>
+                    <History style={{ width: 18, height: 18, color: IOS.azul }} />
+                    <span style={{ flex: 1, fontSize: 16, color: IOS.texto }}>Salidas por local</span>
+                    {cargandoMov
+                      ? <Loader2 className="animate-spin" style={{ width: 16, height: 16, color: IOS.secundario }} />
+                      : <ChevronDown style={{ width: 18, height: 18, color: '#C7C7CC', transform: salidas ? 'rotate(180deg)' : undefined, transition: 'transform 0.2s' }} />}
+                  </button>
+                  {salidas && (
+                    <>
+                      {separador()}
+                      <div style={{ padding: '10px 16px 4px' }}>
+                        <div style={{ display: 'flex', gap: 6 }}>
+                          {[7, 30, 90].map((d) => (
+                            <button
+                              key={d}
+                              type="button"
+                              onClick={() => { if (d !== diasSalidas) cargarSalidas(d); }}
+                              disabled={cargandoMov}
+                              style={{ height: 30, padding: '0 12px', borderRadius: 15, border: 'none', fontSize: 13, fontWeight: 600, cursor: 'pointer', background: d === diasSalidas ? IOS.azul : '#E5E5EA', color: d === diasSalidas ? '#fff' : IOS.texto }}
+                            >
+                              {d} días
+                            </button>
+                          ))}
+                        </div>
+                        <p style={{ fontSize: 13, color: IOS.secundario, marginTop: 8 }}>
+                          {salidas.total === 0
+                            ? `No salió en pedidos en los últimos ${salidas.dias} días.`
+                            : `Salieron ${fmt(salidas.total)} en ${fmt(salidas.pedidos)} pedido${salidas.pedidos !== 1 ? 's' : ''} · últimos ${salidas.dias} días. No cuenta pedidos cancelados.`}
+                        </p>
+                      </div>
+                      {salidas.porLocal.map((r) => (
+                        <div key={r.local}>
+                          {separador()}
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '9px 16px' }}>
+                            <div style={{ flex: 1, minWidth: 0 }}>
+                              <p className="truncate" style={{ fontSize: 15, color: IOS.texto }}>{r.local}</p>
+                              <p style={{ fontSize: 12, color: IOS.secundario }}>
+                                {fmt(r.pedidos)} pedido{r.pedidos !== 1 ? 's' : ''} · último {fechaHora(r.ultimo)}
+                              </p>
+                            </div>
+                            <p style={{ fontSize: 15, fontWeight: 600, color: IOS.texto, fontVariantNumeric: 'tabular-nums' }}>{fmt(r.cantidad)}</p>
+                          </div>
+                        </div>
+                      ))}
+                      {salidas.movimientos.length > 0 && (
+                        <>
+                          {separador()}
+                          <p style={{ padding: '12px 16px 4px', fontSize: 13, color: IOS.secundario, textTransform: 'uppercase', letterSpacing: '0.02em' }}>Pedidos</p>
+                          {(verTodasLineas ? salidas.movimientos : salidas.movimientos.slice(0, 15)).map((m) => (
+                            <div key={m.id}>
+                              {separador()}
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '9px 16px' }}>
+                                <div style={{ flex: 1, minWidth: 0 }}>
+                                  <p className="truncate" style={{ fontSize: 15, color: IOS.texto }}>{m.customerName || 'Sin local'}</p>
+                                  <p style={{ fontSize: 12, color: IOS.secundario }}>{fechaHora(m.createdAt)}</p>
+                                </div>
+                                <p style={{ fontSize: 15, fontWeight: 600, color: IOS.rojo, fontVariantNumeric: 'tabular-nums' }}>−{fmt(m.quantity)}</p>
+                              </div>
+                            </div>
+                          ))}
+                          {!verTodasLineas && salidas.movimientos.length > 15 && (
+                            <>
+                              {separador()}
+                              <button type="button" className="fila-ios" style={{ ...fila, justifyContent: 'center', color: IOS.azul, fontSize: 15 }} onClick={() => setVerTodasLineas(true)}>
+                                Ver {salidas.movimientos.length - 15} más
+                              </button>
+                            </>
+                          )}
+                          {verTodasLineas && salidas.pedidos > salidas.movimientos.length && (
+                            <p style={{ padding: '8px 16px 12px', fontSize: 12, color: IOS.secundario }}>
+                              Se muestran los {salidas.movimientos.length} más recientes; el resumen de arriba cuenta todos.
+                            </p>
+                          )}
+                        </>
+                      )}
+                    </>
+                  )}
+                </>
+              ) : (
+              <>
               <button type="button" className="fila-ios" style={fila} onClick={verMovimientos} aria-expanded={!!movimientos}>
                 <History style={{ width: 18, height: 18, color: IOS.azul }} />
                 <span style={{ flex: 1, fontSize: 16, color: IOS.texto }}>Movimientos de stock</span>
@@ -241,6 +349,8 @@ function FichaContenido({
                   </div>
                 );
               })}
+              </>
+              )}
             </>
           )}
         </div>

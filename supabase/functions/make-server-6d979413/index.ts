@@ -1802,6 +1802,77 @@ app.delete('/make-server-6d979413/products/:productId/ingredients/:ingredientId'
   }
 });
 
+/**
+ * Salidas de un producto ilimitado en los últimos `dias` días (30 por defecto,
+ * tope 365), sacadas de los pedidos no cancelados. Devuelve las líneas como
+ * eventos 'despacho' (sin stockAfter: no hay stock que quede) y un resumen por
+ * local. Pagina de a 1000 porque PostgREST corta ahí y un resumen truncado
+ * subestimaría lo que sale.
+ */
+async function salidasDeIlimitado(businessId: string, productId: string, diasCrudo?: string) {
+  const diasNum = parseInt(diasCrudo || '30');
+  const dias = Number.isFinite(diasNum) && diasNum > 0 ? Math.min(diasNum, 365) : 30;
+  const desde = new Date(Date.now() - dias * 86_400_000).toISOString();
+
+  const filas: any[] = [];
+  for (let desdeFila = 0; ; desdeFila += 1000) {
+    const { data: pagina, error } = await supabaseAdmin
+      .from('order_items')
+      .select('id, quantity, created_at, order_id, orders!inner(id, business_id, status, customer_name, user_id, created_at)')
+      .eq('product_id', productId)
+      .eq('orders.business_id', businessId)
+      .neq('orders.status', 'cancelled')
+      .gte('orders.created_at', desde)
+      .order('created_at', { ascending: false })
+      .order('id', { ascending: true })
+      .range(desdeFila, desdeFila + 999);
+    if (error) throw error;
+    filas.push(...(pagina || []));
+    if (!pagina || pagina.length < 1000) break;
+  }
+
+  const sinNombre = [...new Set(filas.filter((f) => !f.orders?.customer_name).map((f) => f.orders?.user_id).filter(Boolean))];
+  const perfiles: Record<string, string> = {};
+  if (sinNombre.length > 0) {
+    const { data: profs } = await supabaseAdmin.from('profiles').select('id, name').in('id', sinNombre as string[]);
+    (profs || []).forEach((p: any) => { if (p.name) perfiles[p.id] = p.name; });
+  }
+
+  const eventos = filas.map((f) => {
+    const fecha = f.orders?.created_at || f.created_at;
+    return {
+      id: f.id,
+      productId,
+      productName: '',
+      type: 'despacho' as const,
+      quantity: Number(f.quantity),
+      orderId: f.order_id,
+      // trim: hay locales guardados con espacio al final ('LA OCA LA REINA ') y
+      // sin él se partirían en dos filas del resumen.
+      customerName: (f.orders?.customer_name || perfiles[f.orders?.user_id] || '').trim() || undefined,
+      createdAt: fecha,
+    };
+  }).sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
+
+  const porLocal = new Map<string, { local: string; cantidad: number; pedidos: Set<string>; ultimo: string }>();
+  for (const e of eventos) {
+    const local = e.customerName || 'Sin local';
+    const r = porLocal.get(local) || { local, cantidad: 0, pedidos: new Set<string>(), ultimo: e.createdAt };
+    r.cantidad += e.quantity;
+    r.pedidos.add(e.orderId);
+    if (e.createdAt > r.ultimo) r.ultimo = e.createdAt;
+    porLocal.set(local, r);
+  }
+  const resumen = [...porLocal.values()]
+    .map((r) => ({ local: r.local, cantidad: r.cantidad, pedidos: r.pedidos.size, ultimo: r.ultimo }))
+    .sort((a, b) => b.cantidad - a.cantidad);
+
+  return {
+    data: eventos.slice(0, 200),
+    ilimitado: { dias, total: eventos.reduce((s, e) => s + e.quantity, 0), pedidos: new Set(eventos.map((e) => e.orderId)).size, porLocal: resumen },
+  };
+}
+
 // Movimientos de stock de un producto. Solo admin: es información de gestión,
 // no operativa. No hay ruta GET /products/:id, así que este path no colisiona.
 app.get('/make-server-6d979413/products/:id/stock-events', async (c) => {
@@ -1813,6 +1884,23 @@ app.get('/make-server-6d979413/products/:id/stock-events', async (c) => {
     const profile = await getProfile(userId!);
     if (!profile?.businessId) return c.json({ error: 'Usuario no asociado a ningun negocio' }, 404);
     if (!tienePermiso(profile, 'productos.kardex')) return c.json({ error: 'No autorizado' }, 403);
+
+    // Un producto ilimitado no escribe en el kardex (no hay stock que mover),
+    // pero igual sale en pedidos. Sus "movimientos" se arman desde order_items:
+    // cada línea de un pedido no cancelado es una salida hacia ese local.
+    const { data: prod, error: prodErr } = await supabaseAdmin
+      .from('products')
+      .select('id, unlimited_stock, stock')
+      .eq('business_id', profile.businessId)
+      .eq('id', productId)
+      .maybeSingle();
+    if (prodErr) {
+      console.error('Error leyendo producto para movimientos:', prodErr);
+      return c.json({ error: 'Error al obtener movimientos' }, 500);
+    }
+    if (prod && (prod.unlimited_stock === true || Number(prod.stock) === -1)) {
+      return c.json(await salidasDeIlimitado(profile.businessId, productId, c.req.query('dias')));
+    }
 
     // El tope duro evita que un limit gigante en la query traiga la tabla entera.
     // Number.isFinite atrapa el `limit=abc`: sin esto parseInt devuelve NaN,

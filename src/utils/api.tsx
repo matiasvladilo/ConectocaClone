@@ -1214,10 +1214,38 @@ export interface StockEvent {
   createdAt: string;
 }
 
+/** Salidas de un producto ilimitado hacia un local, en el período pedido. */
+export interface SalidasPorLocal {
+  local: string;
+  cantidad: number;
+  pedidos: number;
+  ultimo: string;
+}
+
+export interface SalidasIlimitado {
+  dias: number;
+  total: number;
+  pedidos: number;
+  porLocal: SalidasPorLocal[];
+  /** Líneas de pedido más recientes (máx. 200), como eventos 'despacho' sin stockAfter. */
+  movimientos: StockEvent[];
+}
+
 export const stockEventsAPI = {
   getByProduct: async (token: string, productId: string, limit: number = 50): Promise<StockEvent[]> => {
     const response = await fetchAPI(`/products/${productId}/stock-events?limit=${limit}`, {}, token);
     return response?.data || [];
+  },
+  /**
+   * Un ilimitado no escribe en el kardex: el servidor arma sus salidas desde
+   * los pedidos no cancelados. Si la respuesta no trae `ilimitado` (servidor
+   * viejo o el producto dejó de ser ilimitado) se lanza error en vez de
+   * devolver un resumen vacío que diga "no salió nada".
+   */
+  getSalidasIlimitado: async (token: string, productId: string, dias: number = 30): Promise<SalidasIlimitado> => {
+    const response = await fetchAPI(`/products/${productId}/stock-events?dias=${dias}`, {}, token);
+    if (!response?.ilimitado) throw new Error('El servidor no devolvió salidas de producto ilimitado');
+    return { ...response.ilimitado, movimientos: response.data || [] };
   },
 };
 /**
