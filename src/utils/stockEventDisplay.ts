@@ -8,9 +8,14 @@ export const ETIQUETA_MOVIMIENTO: Record<StockEvent['type'], string> = {
   devolucion: 'Devolución por pedido borrado',
 };
 
-/** En un despacho se nombra el local cuando el pedido todavía existe. */
+/**
+ * Se nombra el local cuando el pedido todavía existe. Una devolución con
+ * pedido vivo viene de cancelarlo o de bajarle cantidades al editarlo; sin
+ * pedido, es que se borró.
+ */
 export function etiquetaMovimiento(m: Pick<StockEvent, 'type' | 'customerName'>): string {
   if (m.type === 'despacho' && m.customerName) return `Despacho a ${m.customerName}`;
+  if (m.type === 'devolucion' && m.customerName) return `Devolución de ${m.customerName}`;
   return ETIQUETA_MOVIMIENTO[m.type];
 }
 

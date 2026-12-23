@@ -2206,7 +2206,7 @@ app.put("/make-server-6d979413/orders/:id/status", async (c) => {
 
     const { data: currentOrder } = await supabaseAdmin
       .from('orders')
-      .select('id, business_id')
+      .select('id, business_id, status, stock_devuelto_at')
       .eq('id', orderId)
       .maybeSingle();
 
@@ -2221,6 +2221,30 @@ app.put("/make-server-6d979413/orders/:id/status", async (c) => {
     }
 
     const normalizedStatus = ORDER_STATUS_MAP[status] || 'pending';
+
+    // Un pedido cancelado ya devolvió su stock al inventario: reactivarlo
+    // dejaría un pedido "vivo" sin mercadería descontada. Se pide uno nuevo.
+    if (currentOrder.stock_devuelto_at && normalizedStatus !== 'cancelled') {
+      return c.json({
+        error: 'Este pedido fue cancelado y su stock ya volvió al inventario. Crea un pedido nuevo.',
+      }, 409);
+    }
+
+    // Cancelar devuelve el stock (antes solo cambiaba el estado y la mercadería
+    // quedaba descontada para siempre). La RPC bloquea el pedido y marca
+    // stock_devuelto_at, así que dos cancelaciones seguidas o cancelar y
+    // después borrar no devuelven dos veces.
+    if (normalizedStatus === 'cancelled' && currentOrder.status !== 'cancelled') {
+      const { error: cancelError } = await supabaseAdmin.rpc('cancelar_pedido_con_stock', {
+        p_order_id: orderId,
+        p_user: userId,
+      });
+      if (cancelError) {
+        console.error('Error cancelando pedido con devolución de stock:', cancelError);
+        return c.json({ error: 'Error al cancelar el pedido' }, 500);
+      }
+    }
+
     const { data: updated } = await supabaseAdmin
       .from('orders')
       .update({
@@ -2336,7 +2360,7 @@ app.delete("/make-server-6d979413/orders/:id", async (c) => {
 
     const { data: order } = await supabaseAdmin
       .from('orders')
-      .select('*, order_items(id, product_id, quantity, order_item_lots(lot_id, cantidad))')
+      .select('id, user_id, business_id')
       .eq('id', orderId)
       .maybeSingle();
 
@@ -2359,61 +2383,24 @@ app.delete("/make-server-6d979413/orders/:id", async (c) => {
     }));
     if (no) return no;
 
-    // Restore stock for each item
-    for (const item of (order.order_items || [])) {
-      if (!item.product_id) continue;
-      // name y business_id se traen para poder registrar el evento del kardex.
-      const { data: product } = await supabaseAdmin
-        .from('products')
-        .select('id, name, business_id, stock, unlimited_stock, track_stock')
-        .eq('id', item.product_id)
-        .maybeSingle();
-
-      if (product) {
-        const isUnlimited = product.unlimited_stock === true || product.track_stock === false;
-        if (!isUnlimited) {
-          const stockNuevo = Number(product.stock) + item.quantity;
-          await supabaseAdmin
-            .from('products')
-            .update({ stock: stockNuevo })
-            .eq('id', item.product_id);
-
-          // Sin este evento el kardex mentía de la peor forma: el 'despacho'
-          // original quedaba registrado y el stock volvía sin dejar rastro, así
-          // que la demanda del producto se veía más alta de lo que fue.
-          await registrarStockEvent({
-            businessId: product.business_id,
-            productId: product.id,
-            productName: product.name,
-            type: 'devolucion',
-            quantity: item.quantity,
-            stockAfter: stockNuevo,
-            createdBy: userId,
-            orderId,
-          });
-
-          // Devolver cada unidad al lote exacto del que salió — aunque ese
-          // lote ya esté en 0, se reabre. El FIFO lo vuelve a consumir
-          // primero la próxima vez, así que no hace falta lógica extra.
-          for (const ol of (item.order_item_lots || [])) {
-            const { error: loteError } = await supabaseAdmin.rpc('devolver_a_lote', {
-              p_lot_id: ol.lot_id,
-              p_cantidad: ol.cantidad,
-            });
-            if (loteError) console.error('Error devolviendo unidades al lote:', loteError);
-          }
-
-          if ((item.order_item_lots || []).length > 0) {
-            // Puede haber reactivado un lote más viejo y más barato que el
-            // que estaba activo: recalcular el precio vigente.
-            const { error: recalculoError } = await supabaseAdmin.rpc('recalcular_precio_producto', { p_product_id: product.id });
-            if (recalculoError) console.error('Error recalculando precio tras devolución:', recalculoError);
-          }
-        }
-      }
+    // Devolver el stock y borrar en UNA transacción con el pedido bloqueado.
+    // Antes esto era un loop de requests desde acá y el DELETE iba al final:
+    // con 37 líneas tardó ~28 s, y un segundo DELETE del mismo pedido que llegó
+    // en el medio lo encontró vivo y devolvió todo otra vez (incidente del
+    // 22/12/2026). La RPC además no devuelve nada si el pedido ya se canceló
+    // (stock_devuelto_at), porque ese stock ya volvió.
+    const { data: borrado, error: borrarError } = await supabaseAdmin.rpc('eliminar_pedido_con_stock', {
+      p_order_id: orderId,
+      p_user: userId,
+    });
+    if (borrarError) {
+      console.error('Error eliminando pedido con devolución de stock:', borrarError);
+      return c.json({ error: 'Error al eliminar pedido' }, 500);
     }
-
-    await supabaseAdmin.from('orders').delete().eq('id', orderId);
+    if (borrado === false) {
+      // Otro request lo borró mientras este esperaba el bloqueo: ya está hecho.
+      return c.json({ success: true, message: 'Pedido eliminado correctamente' });
+    }
 
     console.log(`Order deleted: ${orderId}`);
     return c.json({ success: true, message: 'Pedido eliminado correctamente' });

@@ -28,3 +28,8 @@ test('un despacho nombra el local si se conoce', () => {
   assert.equal(etiquetaMovimiento({ type: 'despacho' }), 'Despacho a local');
   assert.equal(etiquetaMovimiento({ type: 'merma', customerName: 'X' }), 'Merma');
 });
+
+test('una devolución con pedido vivo nombra al local; sin pedido, es un borrado', () => {
+  assert.equal(etiquetaMovimiento({ type: 'devolucion', customerName: 'LA OCA PV' }), 'Devolución de LA OCA PV');
+  assert.equal(etiquetaMovimiento({ type: 'devolucion' }), 'Devolución por pedido borrado');
+});

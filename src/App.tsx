@@ -1523,7 +1523,13 @@ export default function App() {
       }
 
       console.error("Error updating order status:", error);
-      toast.error("Error al actualizar estado");
+      // El 409 de reactivar un pedido cancelado trae un motivo que el usuario
+      // tiene que leer; los demás errores siguen con el mensaje genérico.
+      toast.error(
+        error?.message?.includes("cancelado")
+          ? error.message
+          : "Error al actualizar estado",
+      );
       throw error;
     }
   };
