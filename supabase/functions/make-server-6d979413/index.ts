@@ -2105,8 +2105,10 @@ app.get("/make-server-6d979413/orders", async (c) => {
       });
     }
 
-    // Batch fetch customer profiles for enrichment
-    const userIds = [...new Set(orders.map((o: any) => o.user_id))];
+    // Batch fetch customer profiles for enrichment. user_id es NULL en pedidos
+    // de cuentas eliminadas: un null dentro de .in() puede hacer fallar el filtro
+    // uuid y dejar sin nombre a todos los pedidos de la página.
+    const userIds = [...new Set(orders.map((o: any) => o.user_id).filter(Boolean))];
     const { data: customerProfiles } = await supabaseAdmin
       .from('profiles')
       .select('id, name, address')
