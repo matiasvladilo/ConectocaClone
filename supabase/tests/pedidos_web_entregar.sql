@@ -25,7 +25,7 @@ BEGIN
     'cliente', jsonb_build_object('nombre', 'Ana Pérez', 'correo', 'ana@correo.cl', 'telefono', '987654321'),
     'pagoRef', 'simulado-1');
   c1 := crear_pedido_web(b, pedido, ahora) ->> 'codigoRetiro';
-  c2 := crear_pedido_web(b, pedido || jsonb_build_object('fechaRetiro', '2027-01-02'), ahora) ->> 'codigoRetiro';
+  c2 := crear_pedido_web(b, pedido || jsonb_build_object('fechaRetiro', '2027-01-02', 'pagoRef', 'simulado-2'), ahora) ->> 'codigoRetiro';
 
   -- Otro local no ve ni entrega
   PERFORM set_config('request.jwt.claim.sub', loc2::text, true);

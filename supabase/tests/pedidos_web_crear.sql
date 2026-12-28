@@ -50,6 +50,10 @@ BEGIN
   IF n <> 1 THEN RAISE EXCEPTION 'C1 notificación al local'; END IF;
   IF coalesce(current_setting('request.jwt.claim.sub', true), '') <> '' THEN RAISE EXCEPTION 'C1 dejó la sesión suplantada'; END IF;
 
+  -- Desde aquí son compras distintas a la de C1: con su mismo pagoRef, la función
+  -- devolvería el pedido de C1 (idempotencia) en vez de validar.
+  base := base || jsonb_build_object('pagoRef', 'rechazo');
+
   -- C2..C9: rechazos (cada uno debe lanzar exactamente su código)
   FOR esperado, caso IN
     SELECT * FROM (VALUES
@@ -79,14 +83,14 @@ BEGIN
 
   -- C10: después de las 18:00 de Santiago, mañana ya no se puede
   BEGIN
-    PERFORM crear_pedido_web(b, base, '2026-12-30 21:00:00+00');
+    PERFORM crear_pedido_web(b, base || jsonb_build_object('pagoRef', 'simulado-10'), '2026-12-30 21:00:00+00');
     RAISE EXCEPTION 'C10 debía rechazar';
   EXCEPTION WHEN others THEN
     IF SQLERRM <> 'FECHA_NO_DISPONIBLE' THEN RAISE EXCEPTION 'C10 vino %', SQLERRM; END IF;
   END;
 
   -- C11: 11 dígitos con 56 sin + se acepta
-  r := crear_pedido_web(b, jsonb_set(base, '{cliente,telefono}', '"56987654321"') || jsonb_build_object('fechaRetiro', '2027-01-02', 'items', jsonb_build_array(jsonb_build_object('empanadaId', p1, 'cantidad', 1))), ahora);
+  r := crear_pedido_web(b, jsonb_set(base, '{cliente,telefono}', '"56987654321"') || jsonb_build_object('pagoRef', 'simulado-11', 'fechaRetiro', '2027-01-02', 'items', jsonb_build_array(jsonb_build_object('empanadaId', p1, 'cantidad', 1))), ahora);
   IF (r->>'total')::int <> 2500 THEN RAISE EXCEPTION 'C11: %', r; END IF;
 
   -- C12: authenticated no puede llamarla
