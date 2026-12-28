@@ -12,6 +12,17 @@ export interface EntradaPedido {
 const LOCAL_DEV = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
 const MAX_LINEAS = 50;
 
+/** Largo máximo (ya sin espacios en los extremos) de cada texto que manda la web. */
+export const LIMITES = {
+  nombre: 80,
+  correo: 254,
+  telefono: 20,
+  pagoRef: 100,
+  localId: 64,
+  fechaRetiro: 10,
+  empanadaId: 64,
+} as const;
+
 export function origenPermitido(origen: string, permitidos: string[]): boolean {
   if (!origen) return false;
   return LOCAL_DEV.test(origen) || permitidos.includes(origen);
@@ -29,13 +40,21 @@ export function entradaPedido(cuerpo: unknown): EntradaPedido | null {
   const c = cuerpo as Record<string, any>;
   if (!Array.isArray(c.items) || c.items.length === 0 || c.items.length > MAX_LINEAS) return null;
   if (!c.cliente || typeof c.cliente !== 'object') return null;
-  return {
+  const entrada: EntradaPedido = {
     items: c.items.map((i: any) => ({ empanadaId: texto(i?.empanadaId), cantidad: Number(i?.cantidad) })),
     localId: texto(c.localId),
     fechaRetiro: texto(c.fechaRetiro),
     cliente: { nombre: texto(c.cliente.nombre), correo: texto(c.cliente.correo), telefono: texto(c.cliente.telefono) },
     pagoRef: texto(c.pagoRef),
   };
+  return dentroDeLimites(entrada) ? entrada : null;
+}
+
+function dentroDeLimites(e: EntradaPedido): boolean {
+  const cabe = (v: string, campo: keyof typeof LIMITES) => v.trim().length <= LIMITES[campo];
+  return cabe(e.cliente.nombre, 'nombre') && cabe(e.cliente.correo, 'correo') && cabe(e.cliente.telefono, 'telefono')
+    && cabe(e.pagoRef, 'pagoRef') && cabe(e.localId, 'localId') && cabe(e.fechaRetiro, 'fechaRetiro')
+    && e.items.every((i) => cabe(i.empanadaId, 'empanadaId'));
 }
 
 export interface RespuestaError { status: 400 | 409 | 500; error: string; mensaje: string }
@@ -69,5 +88,24 @@ export function armarCatalogo(
     config: {
       horaCorte: ajustes.hora_corte, diasMaximos: ajustes.dias_maximos, zonaHoraria: ajustes.zona_horaria, feriados: [...ajustes.feriados],
     },
+  };
+}
+
+export interface PedidoRpc {
+  codigoRetiro: string;
+  fechaRetiro: string;
+  total: number;
+  localId: string;
+  items: { productId: string; nombre: string; cantidad: number; precioUnitario: number; subtotal: number }[];
+}
+
+/** Lo que devuelve crear_pedido_web, con los nombres que usa la web. */
+export function respuestaPedido(d: PedidoRpc) {
+  return {
+    codigoRetiro: d.codigoRetiro,
+    fechaRetiro: d.fechaRetiro,
+    total: d.total,
+    localId: d.localId,
+    items: d.items.map((i) => ({ empanadaId: i.productId, nombre: i.nombre, cantidad: i.cantidad, precioUnitario: i.precioUnitario, subtotal: i.subtotal })),
   };
 }

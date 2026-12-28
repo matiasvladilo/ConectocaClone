@@ -1,2 +1,5 @@
 [functions.complaints]
 verify_jwt = false
+
+[functions.pedidos-web]
+verify_jwt = false

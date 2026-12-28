@@ -4,8 +4,9 @@
 // Se despliega con verify_jwt = false: la web la llama sin sesión.
 import { Hono } from 'npm:hono@4.12.5';
 import { cors } from 'npm:hono@4.12.5/cors';
+import { bodyLimit } from 'npm:hono@4.12.5/body-limit';
 import { createClient } from 'jsr:@supabase/supabase-js@2';
-import { armarCatalogo, entradaPedido, errorDesdeRpc, listaOrigenes, origenPermitido } from './logica.ts';
+import { armarCatalogo, entradaPedido, errorDesdeRpc, listaOrigenes, origenPermitido, respuestaPedido, type PedidoRpc } from './logica.ts';
 
 function requerida(nombre: string): string {
   const v = Deno.env.get(nombre)?.trim();
@@ -43,7 +44,12 @@ app.get('/pedidos-web/catalogo', async (c) => {
   return c.json(armarCatalogo(productos.data as any, locales.data as any, ajustes.data as any), 200, { 'Cache-Control': 'public, max-age=60' });
 });
 
-app.post('/pedidos-web/pedidos', async (c) => {
+const limiteCuerpo = bodyLimit({
+  maxSize: 16 * 1024,
+  onError: (c) => c.json({ error: 'DATOS_INVALIDOS', mensaje: 'Revisa los datos del pedido.' }, 413),
+});
+
+app.post('/pedidos-web/pedidos', limiteCuerpo, async (c) => {
   const entrada = entradaPedido(await c.req.json().catch(() => null));
   if (!entrada) return c.json({ error: 'DATOS_INVALIDOS', mensaje: 'Revisa los datos del pedido.' }, 400);
 
@@ -53,14 +59,18 @@ app.post('/pedidos-web/pedidos', async (c) => {
     if (r.status === 500) console.error('crear_pedido_web', error);
     return c.json({ error: r.error, mensaje: r.mensaje }, r.status);
   }
-  const d = data as { codigoRetiro: string; fechaRetiro: string; total: number; localId: string; items: { productId: string; nombre: string; cantidad: number; precioUnitario: number; subtotal: number }[] };
-  return c.json({
-    codigoRetiro: d.codigoRetiro,
-    fechaRetiro: d.fechaRetiro,
-    total: d.total,
-    localId: d.localId,
-    items: d.items.map((i) => ({ empanadaId: i.productId, nombre: i.nombre, cantidad: i.cantidad, precioUnitario: i.precioUnitario, subtotal: i.subtotal })),
-  }, 201);
+  if (!data) {
+    console.error('crear_pedido_web', 'respuesta vacía');
+    return c.json({ error: 'ERROR_INTERNO', mensaje: 'No pudimos registrar tu pedido. Intenta de nuevo.' }, 500);
+  }
+  return c.json(respuestaPedido(data as PedidoRpc), 201);
+});
+
+app.notFound((c) => c.json({ error: 'NO_ENCONTRADO', mensaje: 'Ruta no encontrada.' }, 404));
+
+app.onError((err, c) => {
+  console.error('pedidos-web', err);
+  return c.json({ error: 'ERROR_INTERNO', mensaje: 'Algo falló. Intenta de nuevo.' }, 500);
 });
 
 Deno.serve(app.fetch);
