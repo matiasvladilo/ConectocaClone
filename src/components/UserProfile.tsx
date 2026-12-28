@@ -17,6 +17,7 @@ import {
   ChefHat,
   Loader2,
   Boxes,
+  Globe,
   MessageSquare,
   ChevronRight,
   Truck,
@@ -60,6 +61,7 @@ interface UserProfileProps {
   onViewAnalytics?: () => void;
   onViewDispatch?: () => void;
   onViewDistribution?: () => void;
+  onViewPedidosWeb?: () => void;
   onViewComplaints?: () => void;
   pendingComplaintsCount?: number;
   onManageAttendance?: () => void;
@@ -213,7 +215,7 @@ function Fila({ icono, color, label, detalle, badge, onClick, chevron = true, de
   );
 }
 
-export function UserProfile({ user, isOpen, onClose, onLogout, onUpdateProfile, onViewAnalytics, onViewDispatch, onViewDistribution, onViewComplaints, pendingComplaintsCount, onManageAttendance, onManageProducts, onManageProductionAreas, onManageIngredients, onManageProductIngredients, accessToken, notificacionesSilenciadas = [], onCambiarNotificacionesSilenciadas }: UserProfileProps) {
+export function UserProfile({ user, isOpen, onClose, onLogout, onUpdateProfile, onViewAnalytics, onViewDispatch, onViewDistribution, onViewPedidosWeb, onViewComplaints, pendingComplaintsCount, onManageAttendance, onManageProducts, onManageProductionAreas, onManageIngredients, onManageProductIngredients, accessToken, notificacionesSilenciadas = [], onCambiarNotificacionesSilenciadas }: UserProfileProps) {
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [soundNotifications, setSoundNotifications] = useState(() => {
     // Load from localStorage
@@ -368,6 +370,7 @@ export function UserProfile({ user, isOpen, onClose, onLogout, onUpdateProfile, 
     esAdmin && onViewDispatch && { label: 'Despacho', icon: Truck, color: IOS.azul, onClick: onViewDispatch },
     esAdminOProduccion && onViewAnalytics && { label: 'Analíticas', icon: BarChart3, color: IOS.indigo, onClick: onViewAnalytics },
     puedeGestionarProductos(user.role) && onViewDistribution && { label: 'Distribuidora', icon: Boxes, color: IOS.turquesa, onClick: onViewDistribution },
+    esAdmin && onViewPedidosWeb && { label: 'Pedidos web', icon: Globe, color: IOS.verde, onClick: onViewPedidosWeb },
     esAdmin && onViewComplaints && { label: 'Reclamos', icon: MessageSquare, color: IOS.rojo, onClick: onViewComplaints, badge: pendingComplaintsCount },
     esAdmin && onManageAttendance && { label: 'Asistencia', icon: Clock, color: IOS.verde, onClick: onManageAttendance },
   ].filter(Boolean) as { label: string; icon: LucideIcon; color: string; onClick: () => void; badge?: number }[];
