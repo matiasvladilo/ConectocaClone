@@ -5,7 +5,7 @@ DECLARE
   adm uuid := gen_random_uuid(); loc uuid := gen_random_uuid(); otro uuid := gen_random_uuid();
   prod uuid := gen_random_uuid();
   loc2 uuid := gen_random_uuid(); prod2 uuid := gen_random_uuid();
-  ped uuid := gen_random_uuid();
+  ped uuid := gen_random_uuid(); loc3 uuid := gen_random_uuid();
   f date[];
   n int;
 BEGIN
@@ -107,6 +107,17 @@ BEGIN
   SELECT count(*) INTO n FROM pedidos_web WHERE business_id = b1;
   IF n <> 0 THEN RAISE EXCEPTION 'P4 otro local no debe ver el pedido web: %', n; END IF;
   EXECUTE 'RESET ROLE';
+
+  -- Borrar la cuenta de un local con pedidos web: el registro del pedido queda, sin referencias.
+  -- El local de este caso no tiene filas en orders: orders.user_id es NOT NULL con FK
+  -- ON DELETE SET NULL, así que un pedido de Conectoca a su nombre todavía impide borrarlo.
+  INSERT INTO auth.users (id, email) VALUES (loc3, loc3 || '@x.test');
+  INSERT INTO profiles (id, name, email, role, business_id) VALUES (loc3, 'Local A3', loc3 || '@x.test', 'local', b1);
+  INSERT INTO pedidos_web (business_id, local_profile_id, codigo, cliente_nombre, cliente_correo, cliente_telefono, fecha_retiro, total, items, pago_ref, estado, entregado_at, entregado_por)
+    VALUES (b1, loc3, 'OCA-EF67', 'Cliente', 'cliente@x.test', '+56900000000', '2027-01-02', 2000, '[]', 'y', 'entregado', now(), loc3);
+  DELETE FROM auth.users WHERE id = loc3;
+  SELECT count(*) INTO n FROM pedidos_web WHERE business_id = b1 AND codigo = 'OCA-EF67' AND local_profile_id IS NULL AND entregado_por IS NULL;
+  IF n <> 1 THEN RAISE EXCEPTION 'B1 el pedido web debe quedar sin local ni entregador: %', n; END IF;
 
   RAISE EXCEPTION 'PRUEBAS_OK';
 END $$;
