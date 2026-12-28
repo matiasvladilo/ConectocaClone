@@ -1,0 +1,73 @@
+// Lógica pura de la puerta de la web de pedidos (sin Deno ni Supabase): se
+// prueba con node --test.
+
+export interface EntradaPedido {
+  items: { empanadaId: string; cantidad: number }[];
+  localId: string;
+  fechaRetiro: string;
+  cliente: { nombre: string; correo: string; telefono: string };
+  pagoRef: string;
+}
+
+const LOCAL_DEV = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
+const MAX_LINEAS = 50;
+
+export function origenPermitido(origen: string, permitidos: string[]): boolean {
+  if (!origen) return false;
+  return LOCAL_DEV.test(origen) || permitidos.includes(origen);
+}
+
+export function listaOrigenes(raw: string | undefined | null): string[] {
+  return (raw ?? '').split(',').map((s) => s.trim()).filter(Boolean);
+}
+
+const texto = (v: unknown) => (typeof v === 'string' ? v : '');
+
+/** Copia solo lo que la RPC necesita. Precios y totales de la web se descartan. */
+export function entradaPedido(cuerpo: unknown): EntradaPedido | null {
+  if (!cuerpo || typeof cuerpo !== 'object') return null;
+  const c = cuerpo as Record<string, any>;
+  if (!Array.isArray(c.items) || c.items.length === 0 || c.items.length > MAX_LINEAS) return null;
+  if (!c.cliente || typeof c.cliente !== 'object') return null;
+  return {
+    items: c.items.map((i: any) => ({ empanadaId: texto(i?.empanadaId), cantidad: Number(i?.cantidad) })),
+    localId: texto(c.localId),
+    fechaRetiro: texto(c.fechaRetiro),
+    cliente: { nombre: texto(c.cliente.nombre), correo: texto(c.cliente.correo), telefono: texto(c.cliente.telefono) },
+    pagoRef: texto(c.pagoRef),
+  };
+}
+
+export interface RespuestaError { status: 400 | 409 | 500; error: string; mensaje: string }
+
+const MENSAJES: Record<string, Omit<RespuestaError, 'error'>> = {
+  FECHA_NO_DISPONIBLE: { status: 409, mensaje: 'El día que elegiste ya no está disponible. Elige otro día.' },
+  LOCAL_NO_DISPONIBLE: { status: 409, mensaje: 'Ese local no está recibiendo pedidos web ahora. Elige otro local.' },
+  PRODUCTO_NO_DISPONIBLE: { status: 409, mensaje: 'Una de las empanadas ya no está disponible. Revisa tu pedido.' },
+  DATOS_INVALIDOS: { status: 400, mensaje: 'Revisa los datos del pedido.' },
+};
+
+export function errorDesdeRpc(mensajeRpc: string): RespuestaError {
+  const codigo = /^(STOCK_INSUFICIENTE|CATEGORIA_NO_PERMITIDA)/.test(mensajeRpc) ? 'PRODUCTO_NO_DISPONIBLE' : mensajeRpc;
+  const conocido = MENSAJES[codigo];
+  if (conocido) return { status: conocido.status, error: codigo, mensaje: conocido.mensaje };
+  return { status: 500, error: 'ERROR_INTERNO', mensaje: 'No pudimos registrar tu pedido. Intenta de nuevo.' };
+}
+
+export function armarCatalogo(
+  productos: { product_id: string; nombre_publico: string; marca: string; dibujo: string; precio_publico: number }[],
+  locales: { profile_id: string; nombre_publico: string; direccion: string; horario: string }[],
+  ajustes: { hora_corte: string; dias_maximos: number; zona_horaria: string; feriados: string[] },
+) {
+  return {
+    empanadas: productos.map((p) => ({
+      id: p.product_id, nombre: p.nombre_publico, marca: p.marca, imagen: `/empanadas/${p.dibujo}.svg`, precio: p.precio_publico,
+    })),
+    locales: locales.map((l) => ({
+      id: l.profile_id, nombre: l.nombre_publico, direccion: l.direccion, horario: l.horario, aceptaPedidosWeb: true,
+    })),
+    config: {
+      horaCorte: ajustes.hora_corte, diasMaximos: ajustes.dias_maximos, zonaHoraria: ajustes.zona_horaria, feriados: [...ajustes.feriados],
+    },
+  };
+}
