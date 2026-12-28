@@ -3,6 +3,7 @@ import { ArrowDown, ArrowLeft, ArrowUp, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Switch } from './ui/switch';
 import { createClient } from '../utils/supabase/client';
+import { conFeriado } from '../utils/feriados';
 import { pedidosWebApi, type AjustesWeb, type LocalWeb, type ProductoWeb } from '../utils/pedidosWebApi';
 
 const IOS = {
@@ -277,11 +278,12 @@ function Ajustes({ businessId, iniciales }: { businessId: string; iniciales: Aju
   const [dias, setDias] = React.useState(String(iniciales.dias_maximos));
   const [feriados, setFeriados] = React.useState(() => [...iniciales.feriados].sort());
   const [nuevoFeriado, setNuevoFeriado] = React.useState('');
+  const [feriadosGuardados, setFeriadosGuardados] = React.useState(feriados);
   const [guardando, setGuardando] = React.useState(false);
 
   const agregar = () => {
     if (!nuevoFeriado) return;
-    setFeriados((f) => [...new Set([...f, nuevoFeriado])].sort());
+    setFeriados((f) => conFeriado(f, nuevoFeriado));
     setNuevoFeriado('');
   };
 
@@ -289,9 +291,14 @@ function Ajustes({ businessId, iniciales }: { businessId: string; iniciales: Aju
     const diasMaximos = enteroPositivo(dias);
     if (!hora) return void toast.error('Indica la hora de corte');
     if (diasMaximos === null || diasMaximos > 60) return void toast.error('Los días máximos deben estar entre 1 y 60');
+    // Una fecha elegida sin pulsar «Agregar» también se guarda.
+    const lista = conFeriado(feriados, nuevoFeriado);
+    setFeriados(lista);
+    setNuevoFeriado('');
     setGuardando(true);
     try {
-      await pedidosWebApi.guardarAjustes(businessId, { hora_corte: hora, dias_maximos: diasMaximos, feriados });
+      await pedidosWebApi.guardarAjustes(businessId, { hora_corte: hora, dias_maximos: diasMaximos, feriados: lista });
+      setFeriadosGuardados(lista);
       toast.success('Guardado');
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'No se pudieron guardar los ajustes');
@@ -334,6 +341,9 @@ function Ajustes({ businessId, iniciales }: { businessId: string; iniciales: Aju
         </div>
       </div>
 
+      {feriados.join() !== feriadosGuardados.join() && (
+        <p role="status" style={{ textAlign: 'center', fontSize: 13, color: IOS.secundario, marginTop: 12 }}>Cambios sin guardar</p>
+      )}
       <button type="button" onClick={guardar} disabled={guardando} className="boton-ios"
         style={{ ...botonPrimario, width: '100%', height: 50, marginTop: 14, opacity: guardando ? 0.6 : 1 }}>
         Guardar ajustes
