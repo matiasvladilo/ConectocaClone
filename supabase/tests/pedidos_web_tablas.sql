@@ -4,6 +4,8 @@ DECLARE
   b1 uuid := gen_random_uuid(); b2 uuid := gen_random_uuid();
   adm uuid := gen_random_uuid(); loc uuid := gen_random_uuid(); otro uuid := gen_random_uuid();
   prod uuid := gen_random_uuid();
+  loc2 uuid := gen_random_uuid(); prod2 uuid := gen_random_uuid();
+  ped uuid := gen_random_uuid();
   f date[];
   n int;
 BEGIN
@@ -29,6 +31,24 @@ BEGIN
   f := fechas_disponibles_web(b1, '2027-06-15 21:59:00+00');
   IF f[1] <> '2027-06-16' THEN RAISE EXCEPTION 'F3 invierno: %', f; END IF;
 
+  -- feriados no admite elementos NULL (colgaría fechas_disponibles_web)
+  BEGIN
+    INSERT INTO web_ajustes (business_id, feriados) VALUES (b2, ARRAY[NULL]::date[]);
+    RAISE EXCEPTION 'C1 insert de feriados con NULL debe fallar';
+  EXCEPTION WHEN check_violation THEN NULL; END;
+  BEGIN
+    UPDATE web_ajustes SET feriados = ARRAY['2027-01-01', NULL]::date[] WHERE business_id = b1;
+    RAISE EXCEPTION 'C2 update de feriados con NULL debe fallar';
+  EXCEPTION WHEN check_violation THEN NULL; END;
+
+  -- Datos para el RLS de pedidos_web (como dueño, antes de cambiar de rol)
+  INSERT INTO auth.users (id, email) VALUES (loc2, loc2 || '@x.test');
+  INSERT INTO profiles (id, name, email, role, business_id) VALUES (loc2, 'Local A2', loc2 || '@x.test', 'local', b1);
+  INSERT INTO products (id, name, business_id, unlimited_stock, track_stock) VALUES (prod2, 'Empanada B', b2, true, false);
+  INSERT INTO orders (id, business_id, user_id) VALUES (ped, b1, loc);
+  INSERT INTO pedidos_web (business_id, order_id, local_profile_id, codigo, cliente_nombre, cliente_correo, cliente_telefono, fecha_retiro, total, items, pago_ref)
+    VALUES (b1, ped, loc, 'OCA-AB23', 'Cliente', 'cliente@x.test', '+56900000000', '2027-01-02', 2000, '[]', 'x');
+
   -- RLS: el admin de su negocio puede escribir; otro admin no ve nada
   PERFORM set_config('request.jwt.claim.sub', adm::text, true);
   EXECUTE 'SET LOCAL ROLE authenticated';
@@ -38,6 +58,12 @@ BEGIN
     INSERT INTO web_locales (profile_id, business_id, nombre_publico) VALUES (adm, b1, 'No es local');
     RAISE EXCEPTION 'R1 un admin no puede ser local web';
   EXCEPTION WHEN insufficient_privilege OR check_violation THEN NULL; END;
+  BEGIN
+    INSERT INTO web_productos (product_id, business_id, nombre_publico, precio_publico, dibujo) VALUES (prod2, b1, 'Ajeno', 2000, 'pino');
+    RAISE EXCEPTION 'R7 el admin no puede publicar un producto de otro negocio';
+  EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+  SELECT count(*) INTO n FROM pedidos_web WHERE business_id = b1;
+  IF n <> 1 THEN RAISE EXCEPTION 'P2 el admin del negocio debe ver el pedido web: %', n; END IF;
   EXECUTE 'RESET ROLE';
 
   PERFORM set_config('request.jwt.claim.sub', otro::text, true);
@@ -51,6 +77,8 @@ BEGIN
     PERFORM fechas_disponibles_web(b1, now());
     RAISE EXCEPTION 'R4 authenticated no debe ejecutar fechas_disponibles_web';
   EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+  SELECT count(*) INTO n FROM pedidos_web WHERE business_id = b1;
+  IF n <> 0 THEN RAISE EXCEPTION 'P3 el admin de otro negocio no debe ver pedidos web: %', n; END IF;
   EXECUTE 'RESET ROLE';
 
   -- El local lee su propia fila de web_locales
@@ -60,6 +88,24 @@ BEGIN
   IF n <> 1 THEN RAISE EXCEPTION 'R5 el local debe ver su fila'; END IF;
   SELECT count(*) INTO n FROM web_productos;
   IF n <> 0 THEN RAISE EXCEPTION 'R6 el local no lee web_productos'; END IF;
+  SELECT count(*) INTO n FROM pedidos_web WHERE business_id = b1;
+  IF n <> 1 THEN RAISE EXCEPTION 'P1 el local debe ver su pedido web: %', n; END IF;
+  BEGIN
+    INSERT INTO pedidos_web (business_id, local_profile_id, codigo, cliente_nombre, cliente_correo, cliente_telefono, fecha_retiro, total, items, pago_ref)
+      VALUES (b1, loc, 'OCA-CD45', 'Cliente', 'cliente@x.test', '+56900000000', '2027-01-02', 2000, '[]', 'x');
+    RAISE EXCEPTION 'P5 authenticated no debe insertar pedidos web';
+  EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+  BEGIN
+    UPDATE pedidos_web SET estado = 'entregado' WHERE business_id = b1;
+    RAISE EXCEPTION 'P6 authenticated no debe actualizar pedidos web';
+  EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+  EXECUTE 'RESET ROLE';
+
+  -- Otro local del mismo negocio no ve pedidos ajenos
+  PERFORM set_config('request.jwt.claim.sub', loc2::text, true);
+  EXECUTE 'SET LOCAL ROLE authenticated';
+  SELECT count(*) INTO n FROM pedidos_web WHERE business_id = b1;
+  IF n <> 0 THEN RAISE EXCEPTION 'P4 otro local no debe ver el pedido web: %', n; END IF;
   EXECUTE 'RESET ROLE';
 
   RAISE EXCEPTION 'PRUEBAS_OK';
