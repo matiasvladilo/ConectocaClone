@@ -2,7 +2,7 @@ import React from 'react';
 import { User, Order } from '../App';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from './ui/card';
 import { Badge } from './ui/badge';
-import { Package, Plus, Menu, Bell, Clock, CheckCircle2, Truck, TrendingUp, ChevronRight, MessageSquare, BarChart3, X, Store, Printer } from 'lucide-react';
+import { Package, Plus, Menu, Bell, Clock, CheckCircle2, Truck, TrendingUp, ChevronRight, MessageSquare, BarChart3, X, Store, Printer, Users } from 'lucide-react';
 import { PaginationControls } from './PaginationControls';
 import { PaginationInfo, productsAPI, categoriesAPI, Product, Category } from '../utils/api';
 import { nombreCategoriaRaiz } from '../utils/categoryTree';
@@ -11,6 +11,7 @@ import { motion } from 'motion/react';
 import { SwipeableOrderCard } from './SwipeableOrderCard';
 import { type FlowStep } from '../utils/orderStatusFlow';
 import { aplicarCambioEstado } from '../utils/cambioEstadoDeslizando';
+import { pedidosWebApi } from '../utils/pedidosWebApi';
 
 /** Segmentos de "Mis Pedidos". Vive acá porque lo usan App y esta pantalla. */
 export type SegmentoInicio = 'hoy' | 'proximos' | 'anteriores';
@@ -24,6 +25,7 @@ interface HomeScreenProps {
   onOpenNotifications?: () => void;
   unreadNotifications?: number;
   onViewHistory?: () => void;
+  onViewClientesWeb?: () => void;
   onGoToProduction?: () => void;
   onGoToDashboard?: () => void;
   onManageProducts?: () => void;
@@ -86,7 +88,7 @@ const statusConfig: Record<string, { label: string; color: string; bgColor: stri
 
 const SCROLL_KEY = 'ordersScrollPosition';
 
-export function HomeScreen({ user, orders, onViewOrder, onNewOrder, onViewProfile, onOpenNotifications, unreadNotifications, onViewHistory, onGoToProduction, onGoToBakeryKDS, onGoToDashboard, onManageProducts, onUpdateOrderStatus, pagination, onPageChange, isLoading = false, accessToken, segmento, onSegmentoChange, onImprimirTermico }: HomeScreenProps) {
+export function HomeScreen({ user, orders, onViewOrder, onNewOrder, onViewProfile, onOpenNotifications, unreadNotifications, onViewHistory, onViewClientesWeb, onGoToProduction, onGoToBakeryKDS, onGoToDashboard, onManageProducts, onUpdateOrderStatus, pagination, onPageChange, isLoading = false, accessToken, segmento, onSegmentoChange, onImprimirTermico }: HomeScreenProps) {
 
   // Catálogo para poder mostrar la categoría de cada pedido en su tarjeta
   // (pedido de un trabajador: cuesta encontrar el pedido correcto a simple
@@ -138,6 +140,12 @@ export function HomeScreen({ user, orders, onViewOrder, onNewOrder, onViewProfil
     }
     return resultado;
   };
+
+  // El acceso "Clientes" solo aparece si este local acepta pedidos de la web.
+  const [aceptaWeb, setAceptaWeb] = React.useState(false);
+  React.useEffect(() => {
+    if (user.role === 'local') pedidosWebApi.localAceptaPedidos(user.id).then(setAceptaWeb);
+  }, [user.id, user.role]);
 
   // Restore scroll position when returning from an order detail
   React.useEffect(() => {
@@ -219,6 +227,7 @@ export function HomeScreen({ user, orders, onViewOrder, onNewOrder, onViewProfil
   if (onGoToProduction && user.role === 'dispatch') accesos.push({ key: 'desp', label: 'Panel de despacho', icon: Truck, color: '#5856D6', onClick: onGoToProduction });
   if (onGoToBakeryKDS && (user.role === 'dispatch' || user.role === 'pastry')) accesos.push({ key: 'past', label: 'Panel de pastelería', icon: Store, color: '#FF2D55', onClick: onGoToBakeryKDS });
   if (onManageProducts && (isAdmin || isProduction)) accesos.push({ key: 'prod', label: 'Productos', icon: Package, color: '#FF9500', onClick: onManageProducts });
+  if (onViewClientesWeb && user.role === 'local' && aceptaWeb) accesos.push({ key: 'clientes', label: 'Clientes', icon: Users, color: '#34C759', onClick: onViewClientesWeb });
 
   return (
     <div

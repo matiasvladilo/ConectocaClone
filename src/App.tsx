@@ -49,6 +49,7 @@ import {
   guardarSilenciadas,
 } from "./utils/preferenciasNotificaciones";
 import { ComplaintsPanel } from "./features/complaints/ComplaintsPanel";
+import { ClientesWeb } from "./components/ClientesWeb";
 import { complaintsAPI } from "./features/complaints/api";
 import {
   COMPLAINT_DEEP_LINK_KEY,
@@ -178,7 +179,8 @@ type Pantalla =
   | "ingredients"
   | "productIngredients"
   | "complaints"
-  | "bakeryKds";
+  | "bakeryKds"
+  | "clientesWeb";
 
 export default function App() {
   const [currentScreen, setCurrentScreen] = useState<Pantalla>("login");
@@ -1733,6 +1735,7 @@ export default function App() {
           onOpenNotifications={() => setNotificationsOpen(true)}
           unreadNotifications={unreadCount}
           onViewHistory={() => setCurrentScreen("history")}
+          onViewClientesWeb={() => setCurrentScreen("clientesWeb")}
           onGoToProduction={() => setCurrentScreen("production")}
           onGoToBakeryKDS={() => setCurrentScreen("bakeryKds")}
           onGoToDashboard={() => {
@@ -1864,6 +1867,10 @@ export default function App() {
           onBack={() => setCurrentScreen("profile")}
           accessToken={accessToken || undefined}
         />
+      )}
+
+      {currentScreen === "clientesWeb" && currentUser?.role === "local" && (
+        <ClientesWeb onBack={() => setCurrentScreen("home")} />
       )}
 
       {currentScreen === "distribucion" && currentUser && accessToken && (
