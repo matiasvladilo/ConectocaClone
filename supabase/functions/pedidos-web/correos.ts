@@ -168,6 +168,19 @@ export function correoCancelado(d: DatosCorreo, o: OpcionesCorreo): Correo {
   };
 }
 
+/** Aviso interno: SumUp cobró y no hay pedido. */
+export function correoRevisar(d: { pagoId: string; checkoutId: string; total: number; correo: string; problema: string }): Correo {
+  const datos: [string, string][] = [
+    ['Pago', d.pagoId], ['Checkout SumUp', d.checkoutId], ['Total', pesos(d.total)], ['Cliente', d.correo], ['Problema', d.problema],
+  ];
+  const intro = 'SumUp cobró un pago web y el pedido no se pudo crear. Revísalo y devuelve o crea el pedido.';
+  return {
+    subject: 'Pago web sin pedido · revisar',
+    html: `<!doctype html><html lang="es"><body><p>${intro}</p><ul>${datos.map(([a, b]) => `<li><b>${a}:</b> ${escapar(b)}</li>`).join('')}</ul></body></html>`,
+    text: `${intro}\n\n${datos.map(([a, b]) => `${a}: ${b}`).join('\n')}`,
+  };
+}
+
 /** Envía con Resend. Lanza si falta la clave, si Resend rechaza o si tarda más de 8 s. */
 export async function enviarCorreo(apiKey: string, to: string, correo: Correo, fetchFn: typeof fetch = fetch, idempotencia?: string): Promise<void> {
   if (!apiKey) throw new Error('Falta RESEND_API_KEY');

@@ -1,7 +1,7 @@
 // Puerta pública de la web de pedidos de La Oca (LaOcaWeb), sobre el negocio
 // de PEDIDOS_WEB_BUSINESS_ID.
 // La web: catálogo, iniciar y confirmar el pago (SumUp), sin sesión.
-// SumUp: aviso de cambio de estado. La base: aviso interno de cancelación.
+// SumUp: aviso de cambio de estado. La base: aviso interno de cancelación y barrido.
 // La app Conectoca: "Recibido" y "Entregar" de la sección Clientes, con la
 // sesión del local.
 // Cada paso le manda un correo al cliente (correos.ts / avisos.ts).
@@ -16,10 +16,11 @@ import {
   origenPermitido, respuestaPedido, tokenDe,
 } from './logica.ts';
 import { avisar, type DepsAviso, type FilaAviso, type TipoAviso } from './avisos.ts';
-import { enviarCorreo, type OpcionesCorreo } from './correos.ts';
+import { RESPONDER_A, correoRevisar, enviarCorreo, type OpcionesCorreo } from './correos.ts';
 import { crearClienteSumUp } from './sumup.ts';
 import {
-  LIMITE_POR_CORREO, LIMITE_POR_EQUIPO, MINUTOS_INTENTO, confirmarPago, huella, ipDe, modoValido,
+  LIMITE_BARRIDO, LIMITE_POR_CORREO, LIMITE_POR_EQUIPO, MINUTOS_INTENTO, barrer, confirmarPago, huella, ipDe, modoValido,
+  ventanaBarrido,
   type DepsConfirmar, type PedidoRpcConId,
 } from './pagos.ts';
 
@@ -79,7 +80,7 @@ const depsAviso: DepsAviso = {
 
 const depsConfirmar: DepsConfirmar = {
   async leerIntento(id) {
-    const { data, error } = await supabase.from('pagos_web').select('id, checkout_id, estado, total')
+    const { data, error } = await supabase.from('pagos_web').select('id, checkout_id, estado, total, valido_hasta')
       .eq('id', id).eq('business_id', negocio).maybeSingle();
     if (error) throw error;
     return data;
@@ -93,6 +94,17 @@ const depsConfirmar: DepsConfirmar = {
   async marcar(pagoId, estado) {
     const { error } = await supabase.from('pagos_web').update({ estado }).eq('id', pagoId).eq('estado', 'pendiente');
     if (error) throw error;
+  },
+  async marcarRevisar(pagoId, problema) {
+    const { data, error } = await supabase.rpc('marcar_pago_web_revisar', { p_pago: pagoId, p_problema: problema });
+    if (error) throw error;
+    return data === true;
+  },
+  async alertarAdmin(pagoId, problema) {
+    const { data, error } = await supabase.from('pagos_web').select('checkout_id, total, correo').eq('id', pagoId).single();
+    if (error) throw error;
+    const correo = correoRevisar({ pagoId, checkoutId: data.checkout_id ?? '', total: data.total, correo: data.correo, problema });
+    await enviarCorreo(claveResend, RESPONDER_A, correo, fetch, `revisar:${pagoId}`);
   },
   avisarCompra: (pedidoWebId) => avisar(depsAviso, pedidoWebId, 'compra', opcionesCorreo),
 };
@@ -229,8 +241,9 @@ app.post('/pedidos-web/sumup/aviso', limiteLocal, async (c) => {
   if (error) { console.error('aviso SumUp: buscar intento', error); return c.body(null, 500); }
   if (!data) return c.body(null, 204);
   try {
-    await confirmarPago(depsConfirmar, data.id);
-    return c.body(null, 204);
+    const r = await confirmarPago(depsConfirmar, data.id);
+    // 500 en 'revisar': SumUp reintenta y un fallo pasajero se recupera solo.
+    return c.body(null, r.estado === 'revisar' ? 500 : 204);
   } catch (err) {
     console.error('aviso SumUp: confirmar', err);
     return c.body(null, 500);
@@ -244,6 +257,20 @@ app.post('/pedidos-web/interno/cancelado', limiteLocal, async (c) => {
   if (!UUID.test(id)) return c.json({ error: 'DATOS_INVALIDOS' }, 400);
   await avisar(depsAviso, id, 'cancelado', opcionesCorreo);
   return c.body(null, 204);
+});
+
+// Lo llama pg_cron cada 15 minutos: recupera pagos cuyo aviso de SumUp se perdió.
+app.post('/pedidos-web/interno/barrido', limiteLocal, async (c) => {
+  if (!mismoSecreto(c.req.header('x-secreto-interno'), secretoInterno)) return c.json({ error: 'NO_AUTORIZADO' }, 401);
+  const { desde, hasta } = ventanaBarrido();
+  const { data, error } = await supabase.from('pagos_web').select('id')
+    .eq('business_id', negocio).in('estado', ['pendiente', 'revisar']).not('checkout_id', 'is', null)
+    .gte('created_at', desde).lte('created_at', hasta)
+    // Los pendientes primero: los que siguen en 'revisar' no les quitan el cupo.
+    .order('estado').order('created_at').limit(LIMITE_BARRIDO);
+  if (error) throw error;
+  const revisados = await barrer((data ?? []).map((p) => p.id as string), (id) => confirmarPago(depsConfirmar, id));
+  return c.json({ revisados }, 200);
 });
 
 app.notFound((c) => c.json({ error: 'NO_ENCONTRADO', mensaje: 'Ruta no encontrada.' }, 404));

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  REMITENTE, RESPONDER_A, correoCancelado, correoCompra, correoEntregado, correoRecibido, enSantiago, enviarCorreo, escapar, fechaLarga, pesos, primerNombre,
+  REMITENTE, RESPONDER_A, correoCancelado, correoCompra, correoEntregado, correoRecibido, correoRevisar, enSantiago, enviarCorreo, escapar, fechaLarga, pesos, primerNombre,
   type DatosCorreo,
 } from './correos.ts';
 
@@ -140,4 +140,11 @@ test('enviarCorreo lanza si Resend rechaza o falta la clave', async () => {
   const aceptaSiLlega = (async () => { llamadas++; return new Response('{}', { status: 200 }); }) as unknown as typeof fetch;
   await assert.rejects(enviarCorreo('', 'a@b.cl', correoCompra(datos, opciones), aceptaSiLlega), /RESEND_API_KEY/);
   assert.equal(llamadas, 0);
+});
+
+test('correoRevisar lleva los datos del pago y escapa el HTML', () => {
+  const c = correoRevisar({ pagoId: 'p1', checkoutId: 'chk_1', total: 7200, correo: 'ana@correo.cl', problema: '<b>stock</b>' });
+  assert.equal(c.subject, 'Pago web sin pedido · revisar');
+  for (const dato of ['p1', 'chk_1', '$7.200', 'ana@correo.cl', '<b>stock</b>']) assert.ok(c.text.includes(dato), dato);
+  assert.ok(c.html.includes('&lt;b&gt;stock&lt;/b&gt;'));
 });
