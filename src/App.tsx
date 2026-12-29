@@ -49,6 +49,8 @@ import {
   guardarSilenciadas,
 } from "./utils/preferenciasNotificaciones";
 import { ComplaintsPanel } from "./features/complaints/ComplaintsPanel";
+import { ClientesWeb } from "./components/ClientesWeb";
+import { PedidosWebAdmin } from "./components/PedidosWebAdmin";
 import { complaintsAPI } from "./features/complaints/api";
 import {
   COMPLAINT_DEEP_LINK_KEY,
@@ -178,7 +180,9 @@ type Pantalla =
   | "ingredients"
   | "productIngredients"
   | "complaints"
-  | "bakeryKds";
+  | "bakeryKds"
+  | "clientesWeb"
+  | "pedidosWeb";
 
 export default function App() {
   const [currentScreen, setCurrentScreen] = useState<Pantalla>("login");
@@ -1682,7 +1686,7 @@ export default function App() {
           blanco); mide 0 donde no hay safe-area (navegador común). z-30: por
           encima de los encabezados sticky (z-20) y por debajo de los paneles
           laterales y diálogos (z-40/z-50), que manejan su propia barra. */}
-      {currentUser && ["home", "history", "newOrder", "orderDetail", "analytics", "production", "distribucion", "products", "categories", "productIngredients", "ingredients", "complaints", "productionAreas", "productionDashboard", "productionOrders"].includes(currentScreen) && (
+      {currentUser && ["home", "history", "newOrder", "orderDetail", "analytics", "production", "distribucion", "products", "categories", "productIngredients", "ingredients", "complaints", "productionAreas", "productionDashboard", "productionOrders", "clientesWeb", "pedidosWeb"].includes(currentScreen) && (
         <div
           aria-hidden="true"
           style={{
@@ -1733,6 +1737,7 @@ export default function App() {
           onOpenNotifications={() => setNotificationsOpen(true)}
           unreadNotifications={unreadCount}
           onViewHistory={() => setCurrentScreen("history")}
+          onViewClientesWeb={() => setCurrentScreen("clientesWeb")}
           onGoToProduction={() => setCurrentScreen("production")}
           onGoToBakeryKDS={() => setCurrentScreen("bakeryKds")}
           onGoToDashboard={() => {
@@ -1821,6 +1826,7 @@ export default function App() {
               ? () => setCurrentScreen("distribucion")
               : undefined
           }
+          onViewPedidosWeb={() => setCurrentScreen("pedidosWeb")}
           onViewComplaints={
             isProfileVerified && currentUser.role === "admin"
               ? () => setCurrentScreen("complaints")
@@ -1864,6 +1870,14 @@ export default function App() {
           onBack={() => setCurrentScreen("profile")}
           accessToken={accessToken || undefined}
         />
+      )}
+
+      {currentScreen === "clientesWeb" && currentUser?.role === "local" && (
+        <ClientesWeb onBack={() => setCurrentScreen("home")} />
+      )}
+
+      {currentScreen === "pedidosWeb" && currentUser?.role === "admin" && (
+        <PedidosWebAdmin onBack={() => setCurrentScreen("profile")} />
       )}
 
       {currentScreen === "distribucion" && currentUser && accessToken && (

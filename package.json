@@ -84,7 +84,7 @@
       "scripts": {
             "dev": "vite",
             "build": "npm exec vite -- build",
-            "test": "node --test src/utils/*.test.ts src/utils/nutricion/*.test.ts src/features/complaints/*.test.ts supabase/functions/complaints/*.test.ts supabase/functions/make-server-6d979413/*.test.ts",
+            "test": "node --test src/utils/*.test.ts src/utils/nutricion/*.test.ts src/features/complaints/*.test.ts supabase/functions/complaints/*.test.ts supabase/functions/make-server-6d979413/*.test.ts supabase/functions/pedidos-web/*.test.ts",
             "cap:sync": "npm run build && npx cap sync",
             "cap:copy": "npm run build && npx cap copy",
             "cap:ios": "npm run cap:sync && npx cap open ios",
