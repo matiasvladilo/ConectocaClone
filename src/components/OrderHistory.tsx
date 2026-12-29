@@ -26,6 +26,8 @@ import { mapApiOrder } from '../utils/mapApiOrder';
 import { nombreCategoriaRaiz } from '../utils/categoryTree';
 import { canEditOrder } from '../utils/orderPermissions';
 import { idPedidoCoincide } from '../utils/busquedaPedido';
+import { EtiquetaWeb } from './EtiquetaWeb';
+import { pedidoWeb } from '../utils/pedidoWeb';
 
 interface OrderHistoryProps {
   orders: Order[];
@@ -725,7 +727,7 @@ export function OrderHistory({ orders, onBack, onViewOrder, userName, userRole, 
                         {truncateProducts(order.productName)}
                       </p>
                       <p className="truncate" style={{ fontSize: 13, color: IOS.secundario, marginTop: 1 }}>
-                        {subtitulo(order)}
+                        <EtiquetaWeb notas={order.notes} />{pedidoWeb(order.notes) ? ' ' : ''}{subtitulo(order)}
                       </p>
                     </div>
                     <div style={{ textAlign: 'right', flexShrink: 0 }}>
@@ -774,7 +776,7 @@ export function OrderHistory({ orders, onBack, onViewOrder, userName, userRole, 
                       {truncateProducts(order.productName)}
                     </p>
                     <p className="truncate" style={{ fontSize: 13, color: IOS.secundario, marginTop: 2 }}>
-                      {subtitulo(order)}
+                      <EtiquetaWeb notas={order.notes} />{pedidoWeb(order.notes) ? ' ' : ''}{subtitulo(order)}
                     </p>
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 'auto' }}>

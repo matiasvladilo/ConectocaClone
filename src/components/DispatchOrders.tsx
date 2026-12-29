@@ -26,6 +26,7 @@ import { aplicarCambioEstado } from '../utils/cambioEstadoDeslizando';
 import { formatCLP } from '../utils/format';
 import { formatDateCL } from '../utils/dateUtils';
 import { StandardDeliveryGuideContent } from './StandardDeliveryGuide';
+import { EtiquetaWeb } from './EtiquetaWeb';
 import { EditOrderDialog } from './EditOrderDialog';
 import { canEditOrder, isOrderEditableStatus } from '../utils/orderPermissions';
 import { idPedidoCoincide } from '../utils/busquedaPedido';
@@ -378,6 +379,7 @@ export function DispatchOrders({
                               <CardTitle className={`text-lg truncate ${isFutureGroup ? 'text-purple-900' : ''}`}>
                                 {order.customerName}
                               </CardTitle>
+                              <div style={{ marginTop: 4 }}><EtiquetaWeb notas={order.notes} conCliente /></div>
                               <p className="text-xs text-gray-500 mt-1">
                                 Pedido #{order.id.substring(0, 8).toUpperCase()}
                               </p>

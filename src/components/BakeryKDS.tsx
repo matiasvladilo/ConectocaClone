@@ -22,6 +22,7 @@ import { PaginationControls } from './PaginationControls';
 import { PaginationInfo, categoriesAPI, productsAPI, ordersAPI } from '../utils/api';
 import { toast } from 'sonner';
 import { idsDeCategoriaConHijas } from '../utils/categoryTree';
+import { EtiquetaWeb } from './EtiquetaWeb';
 import { parseDate } from '../utils/dateUtils';
 import { idPedidoCoincide } from '../utils/busquedaPedido';
 
@@ -497,6 +498,7 @@ export function BakeryKDS({ orders, onBack, onUpdateOrderStatus, accessToken, la
             <span style={{ flex: 1, minWidth: 0 }}>
               <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                 <span className="truncate" style={{ fontSize: 16, fontWeight: 600, color: KDS.texto }}>{order.customerName}</span>
+                <EtiquetaWeb notas={order.notes} />
                 {order.notes && order.notes.trim() && <MessageSquare style={{ width: 14, height: 14, color: KDS.naranja, flexShrink: 0 }} aria-label="Tiene observaciones" />}
               </span>
               <span className="truncate" style={{ display: 'block', fontSize: 13, color: KDS.secundario }}>
@@ -699,6 +701,7 @@ export function BakeryKDS({ orders, onBack, onUpdateOrderStatus, accessToken, la
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '14px 16px 10px' }}>
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <DialogTitle className="truncate" style={{ fontSize: 17, fontWeight: 600, color: KDS.texto }}>{selectedOrder.customerName}</DialogTitle>
+                    <EtiquetaWeb notas={selectedOrder.notes} conCliente />
                     <DialogDescription style={{ fontSize: 13, color: KDS.secundario }}>
                       Pedido #{selectedOrder.id.slice(0, 8).toUpperCase()}
                     </DialogDescription>

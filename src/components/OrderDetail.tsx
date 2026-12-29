@@ -3,6 +3,8 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { formatCLP } from '../utils/format';
+import { EtiquetaWeb } from './EtiquetaWeb';
+import { pedidoWeb } from '../utils/pedidoWeb';
 import { DeliveryGuide } from './DeliveryGuide';
 import {
   ArrowLeft,
@@ -367,6 +369,12 @@ export function OrderDetail({ order, onBack, onDelete, onStatusChange, userRole,
         {/* Datos */}
         {encabezado('Información')}
         <div style={{ background: IOS.tarjeta, borderRadius: 12, overflow: 'hidden' }}>
+          {pedidoWeb(order.notes) && (
+            <>
+              {fila('Pedido web', <EtiquetaWeb notas={order.notes} conCliente />)}
+              {separador()}
+            </>
+          )}
           {fila('Local', order.customerName || '—')}
           {separador()}
           {fila('Entrega', fechaEntrega ? fmtFecha(fechaEntrega) : '—')}
