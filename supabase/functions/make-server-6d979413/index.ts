@@ -273,6 +273,12 @@ function toOrderItem(r: any) {
   };
 }
 
+async function esPedidoWeb(orderId: string): Promise<boolean> {
+  const { data } = await supabaseAdmin.from('pedidos_web').select('id').eq('order_id', orderId).limit(1);
+  return Boolean(data && data.length > 0);
+}
+const SOLO_ADMIN_WEB = 'Solo el admin puede editar o cancelar un pedido web';
+
 function toOrder(r: any) {
   const items = (r.order_items || []).map(toOrderItem);
   return {
@@ -2227,6 +2233,7 @@ app.put("/make-server-6d979413/orders/:id", async (c) => {
     if (!puedeEditar) {
       return c.json({ error: 'No tienes permiso para editar este pedido' }, 403);
     }
+    if (profile?.role !== 'admin' && await esPedidoWeb(orderId)) return c.json({ error: SOLO_ADMIN_WEB }, 403);
     const updates = await c.req.json();
     const { products, total, notes, deadline, customerName, deliveryAddress, status } = updates;
 
@@ -2309,6 +2316,10 @@ app.put("/make-server-6d979413/orders/:id/status", async (c) => {
     }
 
     const normalizedStatus = ORDER_STATUS_MAP[status] || 'pending';
+
+    if (normalizedStatus === 'cancelled' && userRole !== 'admin' && await esPedidoWeb(orderId)) {
+      return c.json({ error: SOLO_ADMIN_WEB }, 403);
+    }
 
     // Un pedido cancelado ya devolvió su stock al inventario: reactivarlo
     // dejaría un pedido "vivo" sin mercadería descontada. Se pide uno nuevo.
@@ -2470,6 +2481,8 @@ app.delete("/make-server-6d979413/orders/:id", async (c) => {
       recursoBusinessId: order.business_id,
     }));
     if (no) return no;
+
+    if (await esPedidoWeb(orderId)) return c.json({ error: 'Los pedidos web no se borran: cancélalo' }, 409);
 
     // Devolver el stock y borrar en UNA transacción con el pedido bloqueado.
     // Antes esto era un loop de requests desde acá y el DELETE iba al final:

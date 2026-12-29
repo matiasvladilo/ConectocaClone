@@ -241,7 +241,7 @@ export function EditOrderDialog({
     };
 
     const handleSave = async () => {
-        if (!canEditOrder(userRole)) {
+        if (!canEditOrder(userRole, order.notes)) {
             toast.error('No tienes permiso para editar este pedido');
             return;
         }
