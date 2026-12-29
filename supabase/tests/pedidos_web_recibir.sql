@@ -69,7 +69,14 @@ BEGIN
   SELECT count(*) INTO n FROM listar_pedidos_web_local(NULL, c1) l WHERE l.recibido_at IS NOT NULL;
   IF n <> 1 THEN RAISE EXCEPTION 'R5 listar sin recibido_at'; END IF;
 
-  -- R6: entregar sin recibir llena recibido_at y devuelve id
+  -- R6: entregar sin recibir se rechaza; después de recibir, sí
+  BEGIN
+    PERFORM entregar_pedido_web(c2);
+    RAISE EXCEPTION 'R6 entregó sin Recibido';
+  EXCEPTION WHEN others THEN
+    IF SQLERRM <> 'NO_RECIBIDO' THEN RAISE EXCEPTION 'R6: %', SQLERRM; END IF;
+  END;
+  PERFORM recibir_pedido_web(c2);
   r := entregar_pedido_web(c2);
   IF r ->> 'id' IS NULL OR r ->> 'entregadoAt' IS NULL THEN RAISE EXCEPTION 'R6 respuesta %', r; END IF;
 
@@ -88,7 +95,7 @@ BEGIN
   SELECT status::text, progress INTO st, pr FROM orders WHERE id = fila.order_id;
   IF st <> 'delivered' OR pr <> 100 THEN RAISE EXCEPTION 'R8 pedido c1 % %', st, pr; END IF;
   SELECT * INTO fila FROM pedidos_web WHERE business_id = b AND codigo = c2;
-  IF fila.recibido_at IS NULL OR fila.recibido_at <> fila.entregado_at OR fila.recibido_por <> loc THEN RAISE EXCEPTION 'R9 fila c2 %', row_to_json(fila); END IF;
+  IF fila.recibido_at IS NULL OR fila.recibido_por <> loc OR fila.estado <> 'entregado' THEN RAISE EXCEPTION 'R9 fila c2 %', row_to_json(fila); END IF;
   IF fila.correo_compra_at IS NOT NULL OR fila.correo_recibido_at IS NOT NULL OR fila.correo_entregado_at IS NOT NULL THEN
     RAISE EXCEPTION 'R10 columnas de correo deben partir vacías';
   END IF;

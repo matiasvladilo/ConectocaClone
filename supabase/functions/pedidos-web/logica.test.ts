@@ -115,6 +115,7 @@ test('errorLocal traduce los rechazos de la base', () => {
   assert.deepEqual(errorLocal('AUN_NO_LLEGA'), { status: 409, error: 'AUN_NO_LLEGA' });
   assert.deepEqual(errorLocal('PEDIDO_CANCELADO'), { status: 409, error: 'PEDIDO_CANCELADO' });
   assert.deepEqual(errorLocal('YA_RECIBIDO'), { status: 409, error: 'YA_RECIBIDO' });
+  assert.deepEqual(errorLocal('NO_RECIBIDO'), { status: 409, error: 'NO_RECIBIDO' });
   assert.deepEqual(errorLocal('YA_ENTREGADO:30/12 12:41'), { status: 409, error: 'YA_ENTREGADO:30/12 12:41' });
   assert.deepEqual(errorLocal('NO_AUTORIZADO'), { status: 401, error: 'NO_AUTORIZADO' });
   assert.deepEqual(errorLocal('JWT expired'), { status: 401, error: 'NO_AUTORIZADO' });

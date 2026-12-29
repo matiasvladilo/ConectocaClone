@@ -14,10 +14,11 @@ test('normalizarCodigo acepta cómo lo dicta o escribe el cliente', () => {
 test('estadoVisible combina el registro web con el pedido de Conectoca', () => {
   assert.deepEqual(estadoVisible('pagado', 'pending'), { etiqueta: 'En preparación', tono: 'gris', puedeEntregar: false, puedeRecibir: false });
   assert.deepEqual(estadoVisible('pagado', 'in_progress'), { etiqueta: 'En preparación', tono: 'gris', puedeEntregar: false, puedeRecibir: false });
-  assert.deepEqual(estadoVisible('pagado', 'completed'), { etiqueta: 'Listo en producción', tono: 'azul', puedeEntregar: true, puedeRecibir: true });
-  assert.deepEqual(estadoVisible('pagado', 'dispatched'), { etiqueta: 'En camino', tono: 'naranja', puedeEntregar: true, puedeRecibir: true });
-  // Marcado "Recibido" en Mis Pedidos pero no en Clientes: se puede avisar al cliente igual.
-  assert.deepEqual(estadoVisible('pagado', 'delivered'), { etiqueta: 'En el local', tono: 'azul', puedeEntregar: true, puedeRecibir: true });
+  // Sin "Recibido" no se puede entregar: primero se marca y se avisa al cliente.
+  assert.deepEqual(estadoVisible('pagado', 'completed'), { etiqueta: 'Listo en producción', tono: 'azul', puedeEntregar: false, puedeRecibir: true });
+  assert.deepEqual(estadoVisible('pagado', 'dispatched'), { etiqueta: 'En camino', tono: 'naranja', puedeEntregar: false, puedeRecibir: true });
+  // Marcado "Recibido" en Mis Pedidos pero no en Clientes: igual hay que tocar "Recibido" aquí.
+  assert.deepEqual(estadoVisible('pagado', 'delivered'), { etiqueta: 'En el local', tono: 'azul', puedeEntregar: false, puedeRecibir: true });
   assert.deepEqual(estadoVisible('pagado', 'delivered', '2026-12-30T15:00:00Z'), { etiqueta: 'En el local', tono: 'azul', puedeEntregar: true, puedeRecibir: false });
   assert.deepEqual(estadoVisible('entregado', 'delivered', '2026-12-30T15:00:00Z'), { etiqueta: 'Entregado al cliente', tono: 'verde', puedeEntregar: false, puedeRecibir: false });
   assert.deepEqual(estadoVisible('pagado', 'cancelled'), { etiqueta: 'Cancelado', tono: 'rojo', puedeEntregar: false, puedeRecibir: false });
@@ -40,6 +41,7 @@ test('mensajeEntrega explica cada rechazo', () => {
   assert.equal(mensajeEntrega('AUN_NO_LLEGA'), 'Este pedido todavía no sale de producción.');
   assert.equal(mensajeEntrega('PEDIDO_CANCELADO'), 'Este pedido fue cancelado.');
   assert.equal(mensajeEntrega('YA_RECIBIDO', 'recibir'), 'Este pedido ya estaba marcado como recibido.');
+  assert.equal(mensajeEntrega('NO_RECIBIDO'), 'Primero marca "Recibido": así le avisamos al cliente que ya puede retirar.');
   assert.equal(mensajeEntrega('NO_AUTORIZADO'), 'Tu sesión venció. Cierra sesión y vuelve a entrar.');
   assert.equal(mensajeEntrega('SIN_CONEXION'), 'No hay conexión. Revisa internet e intenta de nuevo.');
   assert.equal(mensajeEntrega('otra cosa'), 'No se pudo entregar. Intenta de nuevo.');

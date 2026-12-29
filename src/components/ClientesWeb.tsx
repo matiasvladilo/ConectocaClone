@@ -262,19 +262,19 @@ function Detalle({ pedido, procesando, onRecibir, onEntregar, onCerrar }: {
 
       {puedeRecibir && (
         <button type="button" onClick={onRecibir} disabled={procesando !== null} className="boton-ios"
-          style={{ ...botonSecundario, width: '100%', height: 50, marginTop: 14, opacity: procesando ? 0.6 : 1 }}>
+          style={{ ...botonPrimario, width: '100%', height: 50, marginTop: 14, opacity: procesando ? 0.6 : 1 }}>
           {procesando === 'recibir' ? 'Marcando…' : 'Recibido'}
         </button>
       )}
       {puedeEntregar && (
         <button type="button" onClick={onEntregar} disabled={procesando !== null} className="boton-ios"
-          style={{ ...botonPrimario, width: '100%', height: 50, marginTop: puedeRecibir ? 10 : 14, opacity: procesando ? 0.6 : 1 }}>
+          style={{ ...botonPrimario, width: '100%', height: 50, marginTop: 14, opacity: procesando ? 0.6 : 1 }}>
           {procesando === 'entregar' ? 'Entregando…' : 'Entregar'}
         </button>
       )}
       {puedeRecibir && (
         <p style={{ fontSize: 13, color: IOS.secundario, marginTop: 8, textAlign: 'center' }}>
-          Toca "Recibido" cuando el pedido llegue al local: le avisamos al cliente por correo.
+          Toca "Recibido" cuando el pedido llegue al local: le avisamos al cliente por correo. Después podrás entregarlo.
         </p>
       )}
     </div>
@@ -296,7 +296,3 @@ const botonPrimario: React.CSSProperties = {
   fontSize: 17, fontWeight: 600, cursor: 'pointer',
 };
 
-const botonSecundario: React.CSSProperties = {
-  height: 44, borderRadius: 12, border: `1.5px solid ${IOS.azul}`, background: '#fff', color: IOS.azul,
-  fontSize: 17, fontWeight: 600, cursor: 'pointer',
-};
