@@ -29,7 +29,7 @@ export function origenPermitido(origen: string, permitidos: string[]): boolean {
 }
 
 export function listaOrigenes(raw: string | undefined | null): string[] {
-  return (raw ?? '').split(',').map((s) => s.trim()).filter(Boolean);
+  return (raw ?? '').split(',').map((s) => s.trim().replace(/\/+$/, '')).filter(Boolean);
 }
 
 const texto = (v: unknown) => (typeof v === 'string' ? v : '');
@@ -108,4 +108,28 @@ export function respuestaPedido(d: PedidoRpc) {
     localId: d.localId,
     items: d.items.map((i) => ({ empanadaId: i.productId, nombre: i.nombre, cantidad: i.cantidad, precioUnitario: i.precioUnitario, subtotal: i.subtotal })),
   };
+}
+
+/** Orígenes de la app Conectoca en el celular (constantes de Capacitor: iOS y Android). */
+export const ORIGENES_APP = ['capacitor://localhost', 'https://localhost'];
+
+export function tokenDe(cabecera: string | undefined | null): string | null {
+  const m = /^Bearer\s+(\S+)$/i.exec((cabecera ?? '').trim());
+  return m ? m[1] : null;
+}
+
+export function codigoEntrada(cuerpo: unknown): string | null {
+  const c = (cuerpo as { codigo?: unknown } | null)?.codigo;
+  if (typeof c !== 'string') return null;
+  const t = c.trim();
+  return t && t.length <= 20 ? t : null;
+}
+
+/** Rechazos de recibir_pedido_web / entregar_pedido_web → respuesta HTTP. */
+export function errorLocal(mensajeRpc: string): { status: 401 | 404 | 409 | 500; error: string } {
+  const m = mensajeRpc.trim();
+  if (m === 'CODIGO_NO_ENCONTRADO') return { status: 404, error: m };
+  if (['AUN_NO_LLEGA', 'PEDIDO_CANCELADO', 'YA_RECIBIDO'].includes(m) || m.startsWith('YA_ENTREGADO:')) return { status: 409, error: m };
+  if (m === 'NO_AUTORIZADO' || /jwt/i.test(m)) return { status: 401, error: 'NO_AUTORIZADO' };
+  return { status: 500, error: 'ERROR_INTERNO' };
 }

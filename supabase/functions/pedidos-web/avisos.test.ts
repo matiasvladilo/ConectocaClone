@@ -1,0 +1,62 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { COLUMNA_CORREO, avisar, type DepsAviso, type FilaAviso } from './avisos.ts';
+
+const fila: FilaAviso = {
+  id: 'pw-1', codigo: 'OCA-K3F4', cliente_nombre: 'Ana Pérez', cliente_correo: 'ana@correo.cl', fecha_retiro: '2026-12-30',
+  total: 7200, items: [{ productId: 'p', nombre: 'Pino', cantidad: 2, precioUnitario: 2500, subtotal: 5000 }],
+  entregado_at: '2026-12-30T15:41:00Z', local_profile_id: 'loc-1',
+};
+const opciones = { logoUrl: 'https://x/logo.png' };
+
+function deps(cambios: Partial<DepsAviso> = {}) {
+  const registro = { reservas: [] as string[], liberados: [] as string[], enviados: [] as { to: string; subject: string }[] };
+  const d: DepsAviso = {
+    reservar: async (_id, columna) => { registro.reservas.push(columna); return fila; },
+    liberar: async (_id, columna) => { registro.liberados.push(columna); },
+    local: async () => ({ nombre: 'La Oca La Reina', direccion: 'Av. Ejemplo 1234', horario: 'Lun a sáb' }),
+    enviar: async (to, correo) => { registro.enviados.push({ to, subject: correo.subject }); },
+    ...cambios,
+  };
+  return { d, registro };
+}
+
+test('cada tipo reserva su columna y manda su correo', async () => {
+  for (const [tipo, asunto] of [
+    ['compra', 'Tu pedido OCA-K3F4 está confirmado'],
+    ['recibido', 'Tu pedido ya está en La Oca La Reina'],
+    ['entregado', 'Retiraste tu pedido OCA-K3F4'],
+  ] as const) {
+    const { d, registro } = deps();
+    assert.equal(await avisar(d, 'pw-1', tipo, opciones), 'enviado');
+    assert.deepEqual(registro.reservas, [COLUMNA_CORREO[tipo]]);
+    assert.deepEqual(registro.enviados, [{ to: 'ana@correo.cl', subject: asunto }]);
+    assert.deepEqual(registro.liberados, []);
+  }
+  assert.deepEqual(COLUMNA_CORREO, { compra: 'correo_compra_at', recibido: 'correo_recibido_at', entregado: 'correo_entregado_at' });
+});
+
+test('si ya se mandó, no se manda de nuevo', async () => {
+  const { d, registro } = deps({ reservar: async () => null });
+  assert.equal(await avisar(d, 'pw-1', 'compra', opciones), 'ya_enviado');
+  assert.deepEqual(registro.enviados, []);
+});
+
+test('si Resend falla, libera la reserva para no marcarlo como enviado', async () => {
+  const { d, registro } = deps({ enviar: async () => { throw new Error('caído'); } });
+  assert.equal(await avisar(d, 'pw-1', 'recibido', opciones), 'fallo');
+  assert.deepEqual(registro.liberados, ['correo_recibido_at']);
+});
+
+test('si falta el local, también libera y avisa fallo', async () => {
+  const { d, registro } = deps({ local: async () => null });
+  assert.equal(await avisar(d, 'pw-1', 'compra', opciones), 'fallo');
+  assert.deepEqual(registro.liberados, ['correo_compra_at']);
+  assert.deepEqual(registro.enviados, []);
+});
+
+test('si la reserva misma falla, no libera nada', async () => {
+  const { d, registro } = deps({ reservar: async () => { throw new Error('db'); } });
+  assert.equal(await avisar(d, 'pw-1', 'entregado', opciones), 'fallo');
+  assert.deepEqual(registro.liberados, []);
+});

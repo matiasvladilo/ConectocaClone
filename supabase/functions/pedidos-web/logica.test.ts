@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { LIMITES, armarCatalogo, entradaPedido, errorDesdeRpc, listaOrigenes, origenPermitido, respuestaPedido } from './logica.ts';
+import { LIMITES, ORIGENES_APP, codigoEntrada, errorLocal, tokenDe, armarCatalogo, entradaPedido, errorDesdeRpc, listaOrigenes, origenPermitido, respuestaPedido } from './logica.ts';
 
 test('origenPermitido acepta localhost y los orígenes configurados', () => {
   const lista = ['https://laoca.info'];
@@ -87,4 +87,37 @@ test('respuestaPedido cambia productId por empanadaId y no deja pasar otros camp
     codigoRetiro: 'OCA-AB23', fechaRetiro: '2026-12-31', total: 5000, localId: 'l1',
     items: [{ empanadaId: 'p1', nombre: 'Pino', cantidad: 2, precioUnitario: 2500, subtotal: 5000 }],
   });
+});
+
+test('tokenDe lee solo cabeceras Bearer', () => {
+  assert.equal(tokenDe('Bearer abc.def'), 'abc.def');
+  assert.equal(tokenDe('bearer   xyz'), 'xyz');
+  assert.equal(tokenDe('Basic abc'), null);
+  assert.equal(tokenDe(undefined), null);
+  assert.equal(tokenDe('Bearer '), null);
+});
+
+test('codigoEntrada acepta solo un código corto', () => {
+  assert.equal(codigoEntrada({ codigo: ' oca-k3f4 ' }), 'oca-k3f4');
+  assert.equal(codigoEntrada({ codigo: '' }), null);
+  assert.equal(codigoEntrada({ codigo: 'x'.repeat(21) }), null);
+  assert.equal(codigoEntrada({ codigo: 7 }), null);
+  assert.equal(codigoEntrada(null), null);
+});
+
+test('errorLocal traduce los rechazos de la base', () => {
+  assert.deepEqual(errorLocal('CODIGO_NO_ENCONTRADO'), { status: 404, error: 'CODIGO_NO_ENCONTRADO' });
+  assert.deepEqual(errorLocal('AUN_NO_LLEGA'), { status: 409, error: 'AUN_NO_LLEGA' });
+  assert.deepEqual(errorLocal('PEDIDO_CANCELADO'), { status: 409, error: 'PEDIDO_CANCELADO' });
+  assert.deepEqual(errorLocal('YA_RECIBIDO'), { status: 409, error: 'YA_RECIBIDO' });
+  assert.deepEqual(errorLocal('YA_ENTREGADO:30/12 12:41'), { status: 409, error: 'YA_ENTREGADO:30/12 12:41' });
+  assert.deepEqual(errorLocal('NO_AUTORIZADO'), { status: 401, error: 'NO_AUTORIZADO' });
+  assert.deepEqual(errorLocal('JWT expired'), { status: 401, error: 'NO_AUTORIZADO' });
+  assert.deepEqual(errorLocal('invalid JWT: unable to parse'), { status: 401, error: 'NO_AUTORIZADO' });
+  assert.deepEqual(errorLocal('otra cosa'), { status: 500, error: 'ERROR_INTERNO' });
+});
+
+test('listaOrigenes quita la barra final y ORIGENES_APP trae las apps móviles', () => {
+  assert.deepEqual(listaOrigenes('https://conectoca.app/, https://laoca.info'), ['https://conectoca.app', 'https://laoca.info']);
+  assert.deepEqual(ORIGENES_APP, ['capacitor://localhost', 'https://localhost']);
 });
