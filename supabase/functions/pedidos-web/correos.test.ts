@@ -1,0 +1,102 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  REMITENTE, correoCompra, correoEntregado, correoRecibido, enSantiago, enviarCorreo, escapar, fechaLarga, pesos, primerNombre,
+  type DatosCorreo,
+} from './correos.ts';
+
+const datos: DatosCorreo = {
+  codigo: 'OCA-K3F4',
+  clienteNombre: 'Ana Pérez',
+  fechaRetiro: '2026-12-30',
+  total: 7200,
+  items: [{ nombre: 'Pino', cantidad: 2, subtotal: 5000 }, { nombre: 'Queso', cantidad: 1, subtotal: 2200 }],
+  local: { nombre: 'La Oca La Reina', direccion: 'Av. Ejemplo 1234, La Reina', horario: 'Lun a sáb · 08:00 a 20:00' },
+  entregadoAt: '2026-12-30T15:41:00Z',
+};
+const opciones = { logoUrl: 'https://x.supabase.co/storage/v1/object/public/make-6d979413-products/marca/la-oca-correo.png' };
+const checks = (html: string) => (html.match(/✓/g) ?? []).length;
+
+test('ayudantes de formato', () => {
+  assert.equal(pesos(7200), '$7.200');
+  assert.equal(pesos(1800), '$1.800');
+  assert.equal(pesos(1234567), '$1.234.567');
+  assert.equal(pesos(900), '$900');
+  assert.equal(fechaLarga('2026-12-30'), 'miércoles 30 de diciembre');
+  assert.equal(fechaLarga('2027-01-02'), 'sábado 2 de enero');
+  assert.deepEqual(enSantiago('2026-12-30T15:41:00Z'), { fecha: '2026-12-30', hora: '12:41' });
+  assert.equal(primerNombre('  Ana   Pérez '), 'Ana');
+  assert.equal(primerNombre(''), '');
+  assert.equal(escapar(`<a href="x">'&'</a>`), '&lt;a href=&quot;x&quot;&gt;&#39;&amp;&#39;&lt;/a&gt;');
+});
+
+test('correo de compra: comprobante con código, retiro y detalle', () => {
+  const c = correoCompra(datos, opciones);
+  assert.equal(c.subject, 'Tu pedido OCA-K3F4 está confirmado');
+  for (const t of ['COMPROBANTE DE COMPRA', '¡Gracias por tu pedido, Ana!', 'OCA-K3F4', 'TU CÓDIGO DE RETIRO',
+    'La Oca La Reina', 'Miércoles 30 de diciembre', 'Av. Ejemplo 1234, La Reina', '2 × Pino', '$5.000', 'Total pagado', '$7.200',
+    opciones.logoUrl, 'alt="La Oca"', '#053b84', '#f9c404']) {
+    assert.ok(c.html.includes(t), `falta ${t}`);
+  }
+  assert.equal(checks(c.html), 1);
+  assert.doesNotMatch(c.html, /qr/i);
+  assert.doesNotMatch(c.html, /<svg/i);
+  for (const t of ['OCA-K3F4', 'La Oca La Reina', 'miércoles 30 de diciembre', '$7.200']) assert.ok(c.text.includes(t), `texto sin ${t}`);
+});
+
+test('correo de recibido: listo para retirar', () => {
+  const c = correoRecibido(datos, opciones);
+  assert.equal(c.subject, 'Tu pedido ya está en La Oca La Reina');
+  for (const t of ['TU PEDIDO ESTÁ LISTO', 'Ya puedes pasar a retirarlo', 'OCA-K3F4', 'Lleva', '2 Pino · 1 Queso', 'Lun a sáb · 08:00 a 20:00']) {
+    assert.ok(c.html.includes(t), `falta ${t}`);
+  }
+  assert.equal(checks(c.html), 2);
+  assert.ok(c.text.includes('OCA-K3F4'));
+});
+
+test('correo de entregado: fecha y hora de Chile, botón solo con URL', () => {
+  const sin = correoEntregado(datos, opciones);
+  assert.equal(sin.subject, 'Retiraste tu pedido OCA-K3F4');
+  for (const t of ['PEDIDO ENTREGADO', '¡Que lo disfrutes, Ana!', 'miércoles 30 de diciembre', '12:41', '$7.200']) {
+    assert.ok(sin.html.includes(t), `falta ${t}`);
+  }
+  assert.equal(checks(sin.html), 3);
+  assert.ok(!sin.html.includes('Hacer otro pedido'));
+  const con = correoEntregado(datos, { ...opciones, urlPedidos: 'https://laoca.info/pedidos' });
+  assert.ok(con.html.includes('Hacer otro pedido'));
+  assert.ok(con.html.includes('href="https://laoca.info/pedidos"'));
+  assert.ok(con.text.includes('https://laoca.info/pedidos'));
+});
+
+test('escapa lo que escribe el cliente o el admin', () => {
+  const c = correoCompra({ ...datos, clienteNombre: '<script>x</script> Pérez', local: { ...datos.local, direccion: '<b>calle</b>' } }, opciones);
+  assert.ok(!c.html.includes('<script>'));
+  assert.ok(c.html.includes('&lt;script&gt;x&lt;/script&gt;'));
+  assert.ok(!c.html.includes('<b>calle</b>'));
+});
+
+test('sin nombre, el saludo no queda con una coma colgando', () => {
+  const c = correoCompra({ ...datos, clienteNombre: '   ' }, opciones);
+  assert.ok(c.html.includes('¡Gracias por tu pedido!'));
+});
+
+test('enviarCorreo manda a Resend con el remitente de La Oca', async () => {
+  let llamada: { url: string; init: RequestInit } | null = null;
+  const fakeFetch = (async (url: string, init: RequestInit) => {
+    llamada = { url, init };
+    return new Response('{}', { status: 200 });
+  }) as unknown as typeof fetch;
+  await enviarCorreo('clave', 'ana@correo.cl', correoCompra(datos, opciones), fakeFetch);
+  assert.equal(llamada!.url, 'https://api.resend.com/emails');
+  const cuerpo = JSON.parse(String(llamada!.init.body));
+  assert.equal(cuerpo.from, REMITENTE);
+  assert.equal(cuerpo.to, 'ana@correo.cl');
+  assert.equal(cuerpo.subject, 'Tu pedido OCA-K3F4 está confirmado');
+  assert.equal((llamada!.init.headers as Record<string, string>).Authorization, 'Bearer clave');
+});
+
+test('enviarCorreo lanza si Resend rechaza o falta la clave', async () => {
+  const rechaza = (async () => new Response('{}', { status: 422 })) as unknown as typeof fetch;
+  await assert.rejects(enviarCorreo('clave', 'a@b.cl', correoCompra(datos, opciones), rechaza));
+  await assert.rejects(enviarCorreo('', 'a@b.cl', correoCompra(datos, opciones), rechaza));
+});

@@ -1,0 +1,175 @@
+// Correos al cliente de la web de pedidos: comprobante, listo para retirar y entregado.
+// Funciones puras (arman asunto, HTML y texto) + el envío con Resend.
+// Diseño aprobado: LaOcaWeb/docs/mockups/correos-cliente/correos.html.
+// HTML de correo: solo tablas y estilos en línea (Gmail/Outlook ignoran CSS externo y SVG).
+
+export const REMITENTE = 'La Oca <no-responder@laoca.info>';
+
+export interface DatosCorreo {
+  codigo: string;
+  clienteNombre: string;
+  fechaRetiro: string; // YYYY-MM-DD
+  total: number;
+  items: { nombre: string; cantidad: number; subtotal: number }[];
+  local: { nombre: string; direccion: string; horario: string };
+  entregadoAt?: string | null; // ISO
+}
+export interface OpcionesCorreo { logoUrl: string; urlPedidos?: string | null }
+export interface Correo { subject: string; html: string; text: string }
+
+const C = {
+  navy: '#053b84', soft: '#4d77b8', mostaza: '#f9c404', texto: '#111827', texto2: '#6b7280',
+  borde: '#e5e7eb', bordeSuave: '#f3f4f6', activo: '#fff7e0', fondo: '#f5f6fa',
+};
+const FUENTE = "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
+const DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
+const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+
+export const escapar = (s: string) =>
+  s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+
+/** $7.200 — sin depender de los datos regionales del entorno (Node y Deno difieren). */
+export const pesos = (monto: number) => '$' + Math.round(monto).toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+
+/** '2026-12-30' → 'miércoles 30 de diciembre'. La fecha de retiro es un día sin hora. */
+export function fechaLarga(iso: string): string {
+  const [a, m, d] = iso.slice(0, 10).split('-').map(Number);
+  const dia = new Date(Date.UTC(a, m - 1, d)).getUTCDay();
+  return `${DIAS[dia]} ${d} de ${MESES[m - 1]}`;
+}
+
+/** Fecha (YYYY-MM-DD) y hora (HH:MM) de un instante, en hora de Chile. */
+export function enSantiago(isoTs: string): { fecha: string; hora: string } {
+  const partes = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Santiago', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  }).formatToParts(new Date(isoTs));
+  const p = Object.fromEntries(partes.map((x) => [x.type, x.value]));
+  return { fecha: `${p.year}-${p.month}-${p.day}`, hora: `${p.hour}:${p.minute}` };
+}
+
+export const primerNombre = (nombre: string) => nombre.trim().split(/\s+/)[0] ?? '';
+
+const saludo = (base: string, nombre: string) => {
+  const n = primerNombre(nombre);
+  return n ? `${base}, ${escapar(n)}!` : `${base}!`;
+};
+
+function pasos(cumplidos: number): string {
+  const celdas = ['Pagado', 'En el local', 'Entregado'].map((nombre, i) => {
+    const hecho = i < cumplidos;
+    const circulo = hecho
+      ? `background:${C.navy};color:#ffffff;border:2px solid ${C.navy}`
+      : `background:#ffffff;color:${C.texto2};border:2px solid ${C.borde}`;
+    return `<td align="center" width="33%" style="padding:0 4px">
+<div style="width:26px;height:26px;line-height:26px;border-radius:50%;${circulo};font-size:13px;font-weight:700;margin:0 auto">${hecho ? '✓' : i + 1}</div>
+<div style="margin-top:6px;font-size:12px;font-weight:600;color:${hecho ? C.navy : C.texto2}">${nombre}</div></td>`;
+  }).join('');
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 24px"><tr>${celdas}</tr></table>`;
+}
+
+function codigo(cod: string, nota: string): string {
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 24px"><tr><td align="center" style="background:${C.activo};border-radius:14px;padding:20px 16px">
+<div style="font-size:11px;font-weight:700;letter-spacing:2px;color:${C.texto2}">TU CÓDIGO DE RETIRO</div>
+<div style="margin:6px 0 4px;font-size:34px;font-weight:800;letter-spacing:4px;color:${C.navy}">${escapar(cod)}</div>
+<div style="font-size:13px;color:${C.texto2}">${nota}</div></td></tr></table>`;
+}
+
+const seccion = (titulo: string) =>
+  `<div style="margin:0 0 10px;font-size:11px;font-weight:700;letter-spacing:2px;color:${C.soft}">${titulo}</div>`;
+
+/** Pares [rótulo, valor] — el valor ya viene escapado. */
+function filas(pares: [string, string][]): string {
+  const r = pares.map(([a, b]) => `<tr><td style="padding:7px 0;font-size:14px;color:${C.texto2};width:38%;vertical-align:top">${a}</td><td style="padding:7px 0;font-size:14px;color:${C.texto};font-weight:600">${b}</td></tr>`).join('');
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 24px;border-top:1px solid ${C.borde}">${r}</table>`;
+}
+
+function detalle(d: DatosCorreo): string {
+  const celda = `font-size:14px;color:${C.texto};border-bottom:1px solid ${C.borde}`;
+  let r = d.items.map((i) => `<tr><td style="padding:9px 0;${celda}">${i.cantidad} × ${escapar(i.nombre)}</td><td align="right" style="padding:9px 0;${celda}">${pesos(i.subtotal)}</td></tr>`).join('');
+  r += `<tr><td style="padding:12px 0 0;font-size:15px;font-weight:700;color:${C.texto}">Total pagado</td><td align="right" style="padding:12px 0 0;font-size:18px;font-weight:800;color:${C.navy}">${pesos(d.total)}</td></tr>`;
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 24px;border-top:1px solid ${C.borde}">${r}</table>`;
+}
+
+function boton(texto: string, url: string): string {
+  return `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 0 26px"><tr><td style="background:${C.navy};border-radius:12px"><a href="${escapar(url)}" style="display:inline-block;padding:13px 22px;font-size:15px;font-weight:600;color:#ffffff;text-decoration:none">${texto}</a></td></tr></table>`;
+}
+
+function marco(o: OpcionesCorreo, eyebrow: string, titulo: string, intro: string, cuerpo: string): string {
+  return `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
+<body style="margin:0;padding:0;background:${C.fondo}">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${C.fondo};font-family:${FUENTE}"><tr><td align="center" style="padding:24px 12px">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;border-radius:16px;overflow:hidden;background:#ffffff">
+<tr><td style="background:${C.navy};padding:22px 28px"><img src="${escapar(o.logoUrl)}" alt="La Oca" height="34" style="display:block;height:34px;width:auto;border:0;color:${C.mostaza};font-size:22px;font-weight:700"></td></tr>
+<tr><td style="background:${C.mostaza};height:4px;line-height:4px;font-size:0">&nbsp;</td></tr>
+<tr><td style="padding:30px 28px 8px">
+<div style="margin:0 0 8px;font-size:11px;font-weight:700;letter-spacing:2px;color:${C.soft}">${eyebrow}</div>
+<h1 style="margin:0 0 10px;font-size:24px;line-height:1.25;color:${C.texto}">${titulo}</h1>
+<p style="margin:0 0 24px;font-size:15px;line-height:1.55;color:${C.texto2}">${intro}</p>
+${cuerpo}
+</td></tr>
+<tr><td style="padding:18px 28px 26px;border-top:1px solid ${C.bordeSuave}">
+<p style="margin:0 0 4px;font-size:13px;font-weight:700;color:${C.navy}">La Oca</p>
+<p style="margin:0;font-size:12px;line-height:1.5;color:${C.texto2}">Recibes este correo porque hiciste un pedido en la web de La Oca. Este correo es automático: no lo respondas.</p>
+</td></tr></table></td></tr></table></body></html>`;
+}
+
+const negrita = (s: string) => `<b style="color:${C.texto}">${s}</b>`;
+const lineasTexto = (d: DatosCorreo) => d.items.map((i) => `${i.cantidad} × ${i.nombre}: ${pesos(i.subtotal)}`).join('\n');
+const PIE_TEXTO = 'La Oca · Recibes este correo porque hiciste un pedido en la web de La Oca. Este correo es automático: no lo respondas.';
+
+export function correoCompra(d: DatosCorreo, o: OpcionesCorreo): Correo {
+  const dia = fechaLarga(d.fechaRetiro);
+  const cuerpo = pasos(1) + codigo(d.codigo, 'Muéstralo en el local al retirar')
+    + seccion('RETIRO') + filas([['Local', escapar(d.local.nombre)], ['Día de retiro', dia[0].toUpperCase() + dia.slice(1)], ['Dirección', escapar(d.local.direccion)], ['Horario', escapar(d.local.horario)]])
+    + seccion('TU PEDIDO') + detalle(d);
+  return {
+    subject: `Tu pedido ${d.codigo} está confirmado`,
+    html: marco(o, 'COMPROBANTE DE COMPRA', saludo('¡Gracias por tu pedido', d.clienteNombre),
+      'Recibimos tu pago. Te avisaremos por correo cuando tu pedido esté listo para retirar.', cuerpo),
+    text: `Gracias por tu pedido.\n\nTu código de retiro: ${d.codigo}\n\nRetiro: ${d.local.nombre}, ${dia}\n${d.local.direccion}\n${d.local.horario}\n\n${lineasTexto(d)}\nTotal pagado: ${pesos(d.total)}\n\n${PIE_TEXTO}`,
+  };
+}
+
+export function correoRecibido(d: DatosCorreo, o: OpcionesCorreo): Correo {
+  const lleva = d.items.map((i) => `${i.cantidad} ${escapar(i.nombre)}`).join(' · ');
+  const cuerpo = pasos(2) + codigo(d.codigo, 'Dilo o muéstralo en caja')
+    + seccion('DÓNDE RETIRAR') + filas([['Local', escapar(d.local.nombre)], ['Dirección', escapar(d.local.direccion)], ['Horario', escapar(d.local.horario)]])
+    + seccion('TU PEDIDO') + filas([['Lleva', lleva]]);
+  return {
+    subject: `Tu pedido ya está en ${d.local.nombre}`,
+    html: marco(o, 'TU PEDIDO ESTÁ LISTO', 'Ya puedes pasar a retirarlo',
+      `Tu pedido llegó a ${negrita(escapar(d.local.nombre))}. Te esperamos en el horario del local.`, cuerpo),
+    text: `Tu pedido ya está en ${d.local.nombre}. Ya puedes pasar a retirarlo.\n\nTu código de retiro: ${d.codigo}\n\n${d.local.direccion}\n${d.local.horario}\n\nLleva: ${d.items.map((i) => `${i.cantidad} ${i.nombre}`).join(' · ')}\n\n${PIE_TEXTO}`,
+  };
+}
+
+export function correoEntregado(d: DatosCorreo, o: OpcionesCorreo): Correo {
+  const { fecha, hora } = enSantiago(d.entregadoAt ?? new Date().toISOString());
+  const cuando = `el ${fechaLarga(fecha)} a las ${hora}`;
+  const url = o.urlPedidos?.trim() || null;
+  const cuerpo = pasos(3) + seccion('RESUMEN') + detalle(d) + (url ? boton('Hacer otro pedido →', url) : '');
+  return {
+    subject: `Retiraste tu pedido ${d.codigo}`,
+    html: marco(o, 'PEDIDO ENTREGADO', saludo('¡Que lo disfrutes', d.clienteNombre),
+      `Retiraste tu pedido ${negrita(escapar(d.codigo))} en ${escapar(d.local.nombre)} ${cuando}. Gracias por preferirnos.`, cuerpo),
+    text: `Retiraste tu pedido ${d.codigo} en ${d.local.nombre} ${cuando}. Gracias por preferirnos.\n\n${lineasTexto(d)}\nTotal pagado: ${pesos(d.total)}${url ? `\n\nHacer otro pedido: ${url}` : ''}\n\n${PIE_TEXTO}`,
+  };
+}
+
+/** Envía con Resend. Lanza si falta la clave, si Resend rechaza o si tarda más de 8 s. */
+export async function enviarCorreo(apiKey: string, to: string, correo: Correo, fetchFn: typeof fetch = fetch): Promise<void> {
+  if (!apiKey) throw new Error('Falta RESEND_API_KEY');
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8_000);
+  try {
+    const r = await fetchFn('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ from: REMITENTE, to, subject: correo.subject, html: correo.html, text: correo.text }),
+      signal: controller.signal,
+    });
+    if (!r.ok) throw new Error(`Resend rechazó el envío (${r.status})`);
+  } finally {
+    clearTimeout(timer);
+  }
+}
