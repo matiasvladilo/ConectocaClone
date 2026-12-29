@@ -31,7 +31,7 @@ export interface DepsAviso {
   /** Vuelve a dejar <columna> en null. */
   liberar(id: string, columna: string): Promise<void>;
   local(profileId: string): Promise<{ nombre: string; direccion: string; horario: string } | null>;
-  enviar(to: string, correo: Correo): Promise<void>;
+  enviar(to: string, correo: Correo, idempotencia: string): Promise<void>;
 }
 
 const PLANTILLA: Record<TipoAviso, (d: DatosCorreo, o: OpcionesCorreo) => Correo> = {
@@ -63,7 +63,7 @@ export async function avisar(deps: DepsAviso, id: string, tipo: TipoAviso, opcio
       local,
       entregadoAt: fila.entregado_at,
     };
-    await deps.enviar(fila.cliente_correo, PLANTILLA[tipo](datos, opciones));
+    await deps.enviar(fila.cliente_correo, PLANTILLA[tipo](datos, opciones), `${id}:${tipo}`);
     return 'enviado';
   } catch (err) {
     console.error('avisar: enviar', tipo, err);

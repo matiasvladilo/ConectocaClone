@@ -157,14 +157,17 @@ export function correoEntregado(d: DatosCorreo, o: OpcionesCorreo): Correo {
 }
 
 /** Envía con Resend. Lanza si falta la clave, si Resend rechaza o si tarda más de 8 s. */
-export async function enviarCorreo(apiKey: string, to: string, correo: Correo, fetchFn: typeof fetch = fetch): Promise<void> {
+export async function enviarCorreo(apiKey: string, to: string, correo: Correo, fetchFn: typeof fetch = fetch, idempotencia?: string): Promise<void> {
   if (!apiKey) throw new Error('Falta RESEND_API_KEY');
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 8_000);
+  const cabeceras: Record<string, string> = { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' };
+  // Resend: misma clave dentro de 24 h → el correo sale una sola vez, aunque se reintente.
+  if (idempotencia) cabeceras['Idempotency-Key'] = idempotencia;
   try {
     const r = await fetchFn('https://api.resend.com/emails', {
       method: 'POST',
-      headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+      headers: cabeceras,
       body: JSON.stringify({ from: REMITENTE, to, subject: correo.subject, html: correo.html, text: correo.text }),
       signal: controller.signal,
     });

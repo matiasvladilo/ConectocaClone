@@ -95,6 +95,18 @@ test('enviarCorreo manda a Resend con el remitente de La Oca', async () => {
   assert.equal((llamada!.init.headers as Record<string, string>).Authorization, 'Bearer clave');
 });
 
+test('enviarCorreo manda Idempotency-Key si se pasa, y no la manda si no', async () => {
+  const cabeceras: Record<string, string>[] = [];
+  const fakeFetch = (async (_url: string, init: RequestInit) => {
+    cabeceras.push(init.headers as Record<string, string>);
+    return new Response('{}', { status: 200 });
+  }) as unknown as typeof fetch;
+  await enviarCorreo('clave', 'ana@correo.cl', correoCompra(datos, opciones), fakeFetch, 'pw-1:compra');
+  await enviarCorreo('clave', 'ana@correo.cl', correoCompra(datos, opciones), fakeFetch);
+  assert.equal(cabeceras[0]['Idempotency-Key'], 'pw-1:compra');
+  assert.equal('Idempotency-Key' in cabeceras[1], false);
+});
+
 test('enviarCorreo lanza si Resend rechaza o falta la clave', async () => {
   const rechaza = (async () => new Response('{}', { status: 422 })) as unknown as typeof fetch;
   await assert.rejects(enviarCorreo('clave', 'a@b.cl', correoCompra(datos, opciones), rechaza));

@@ -10,12 +10,14 @@ const fila: FilaAviso = {
 const opciones = { logoUrl: 'https://x/logo.png' };
 
 function deps(cambios: Partial<DepsAviso> = {}) {
-  const registro = { reservas: [] as string[], liberados: [] as string[], enviados: [] as { to: string; subject: string }[] };
+  const registro = {
+    reservas: [] as string[], liberados: [] as string[], enviados: [] as { to: string; subject: string }[], idempotencias: [] as string[],
+  };
   const d: DepsAviso = {
     reservar: async (_id, columna) => { registro.reservas.push(columna); return fila; },
     liberar: async (_id, columna) => { registro.liberados.push(columna); },
     local: async () => ({ nombre: 'La Oca La Reina', direccion: 'Av. Ejemplo 1234', horario: 'Lun a sáb' }),
-    enviar: async (to, correo) => { registro.enviados.push({ to, subject: correo.subject }); },
+    enviar: async (to, correo, idempotencia) => { registro.enviados.push({ to, subject: correo.subject }); registro.idempotencias.push(idempotencia); },
     ...cambios,
   };
   return { d, registro };
@@ -31,6 +33,7 @@ test('cada tipo reserva su columna y manda su correo', async () => {
     assert.equal(await avisar(d, 'pw-1', tipo, opciones), 'enviado');
     assert.deepEqual(registro.reservas, [COLUMNA_CORREO[tipo]]);
     assert.deepEqual(registro.enviados, [{ to: 'ana@correo.cl', subject: asunto }]);
+    assert.deepEqual(registro.idempotencias, [`pw-1:${tipo}`]);
     assert.deepEqual(registro.liberados, []);
   }
   assert.deepEqual(COLUMNA_CORREO, { compra: 'correo_compra_at', recibido: 'correo_recibido_at', entregado: 'correo_entregado_at' });

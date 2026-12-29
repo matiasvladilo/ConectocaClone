@@ -59,7 +59,7 @@ const depsAviso: DepsAviso = {
     if (error) throw error;
     return data ? { nombre: data.nombre_publico, direccion: data.direccion, horario: data.horario } : null;
   },
-  enviar: (to, correo) => enviarCorreo(claveResend, to, correo),
+  enviar: (to, correo, idempotencia) => enviarCorreo(claveResend, to, correo, fetch, idempotencia),
 };
 
 const app = new Hono();
