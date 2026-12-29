@@ -168,7 +168,10 @@ export async function enviarCorreo(apiKey: string, to: string, correo: Correo, f
       body: JSON.stringify({ from: REMITENTE, to, subject: correo.subject, html: correo.html, text: correo.text }),
       signal: controller.signal,
     });
-    if (!r.ok) throw new Error(`Resend rechazó el envío (${r.status})`);
+    if (!r.ok) {
+      const cuerpo = await r.text().catch(() => '');
+      throw new Error(`Resend rechazó el envío (${r.status})${cuerpo ? `: ${cuerpo.slice(0, 200)}` : ''}`);
+    }
   } finally {
     clearTimeout(timer);
   }

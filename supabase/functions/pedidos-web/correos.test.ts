@@ -98,5 +98,8 @@ test('enviarCorreo manda a Resend con el remitente de La Oca', async () => {
 test('enviarCorreo lanza si Resend rechaza o falta la clave', async () => {
   const rechaza = (async () => new Response('{}', { status: 422 })) as unknown as typeof fetch;
   await assert.rejects(enviarCorreo('clave', 'a@b.cl', correoCompra(datos, opciones), rechaza));
-  await assert.rejects(enviarCorreo('', 'a@b.cl', correoCompra(datos, opciones), rechaza));
+  let llamadas = 0;
+  const aceptaSiLlega = (async () => { llamadas++; return new Response('{}', { status: 200 }); }) as unknown as typeof fetch;
+  await assert.rejects(enviarCorreo('', 'a@b.cl', correoCompra(datos, opciones), aceptaSiLlega), /RESEND_API_KEY/);
+  assert.equal(llamadas, 0);
 });
