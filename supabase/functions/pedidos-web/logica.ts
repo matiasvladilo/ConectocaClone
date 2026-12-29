@@ -1,12 +1,11 @@
 // Lógica pura de la puerta de la web de pedidos (sin Deno ni Supabase): se
 // prueba con node --test.
 
-export interface EntradaPedido {
+export interface EntradaPago {
   items: { empanadaId: string; cantidad: number }[];
   localId: string;
   fechaRetiro: string;
   cliente: { nombre: string; correo: string; telefono: string };
-  pagoRef: string;
 }
 
 const LOCAL_DEV = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
@@ -17,7 +16,6 @@ export const LIMITES = {
   nombre: 80,
   correo: 254,
   telefono: 20,
-  pagoRef: 100,
   localId: 64,
   fechaRetiro: 10,
   empanadaId: 64,
@@ -35,25 +33,24 @@ export function listaOrigenes(raw: string | undefined | null): string[] {
 const texto = (v: unknown) => (typeof v === 'string' ? v : '');
 
 /** Copia solo lo que la RPC necesita. Precios y totales de la web se descartan. */
-export function entradaPedido(cuerpo: unknown): EntradaPedido | null {
+export function entradaPago(cuerpo: unknown): EntradaPago | null {
   if (!cuerpo || typeof cuerpo !== 'object') return null;
   const c = cuerpo as Record<string, any>;
   if (!Array.isArray(c.items) || c.items.length === 0 || c.items.length > MAX_LINEAS) return null;
   if (!c.cliente || typeof c.cliente !== 'object') return null;
-  const entrada: EntradaPedido = {
+  const entrada: EntradaPago = {
     items: c.items.map((i: any) => ({ empanadaId: texto(i?.empanadaId), cantidad: Number(i?.cantidad) })),
     localId: texto(c.localId),
     fechaRetiro: texto(c.fechaRetiro),
     cliente: { nombre: texto(c.cliente.nombre), correo: texto(c.cliente.correo), telefono: texto(c.cliente.telefono) },
-    pagoRef: texto(c.pagoRef),
   };
   return dentroDeLimites(entrada) ? entrada : null;
 }
 
-function dentroDeLimites(e: EntradaPedido): boolean {
+function dentroDeLimites(e: EntradaPago): boolean {
   const cabe = (v: string, campo: keyof typeof LIMITES) => v.trim().length <= LIMITES[campo];
   return cabe(e.cliente.nombre, 'nombre') && cabe(e.cliente.correo, 'correo') && cabe(e.cliente.telefono, 'telefono')
-    && cabe(e.pagoRef, 'pagoRef') && cabe(e.localId, 'localId') && cabe(e.fechaRetiro, 'fechaRetiro')
+    && cabe(e.localId, 'localId') && cabe(e.fechaRetiro, 'fechaRetiro')
     && e.items.every((i) => cabe(i.empanadaId, 'empanadaId'));
 }
 
@@ -132,4 +129,17 @@ export function errorLocal(mensajeRpc: string): { status: 401 | 404 | 409 | 500;
   if (['AUN_NO_LLEGA', 'PEDIDO_CANCELADO', 'YA_RECIBIDO'].includes(m) || m.startsWith('YA_ENTREGADO:')) return { status: 409, error: m };
   if (m === 'NO_AUTORIZADO' || /jwt/i.test(m)) return { status: 401, error: 'NO_AUTORIZADO' };
   return { status: 500, error: 'ERROR_INTERNO' };
+}
+
+export function esJson(tipo: string | undefined | null): boolean {
+  return (tipo ?? '').split(';')[0].trim().toLowerCase() === 'application/json';
+}
+
+/** Comparación de largo fijo: no corta en el primer carácter distinto. */
+export function mismoSecreto(recibido: string | undefined | null, esperado: string): boolean {
+  const a = recibido ?? '';
+  if (!a || !esperado || a.length !== esperado.length) return false;
+  let distinto = 0;
+  for (let i = 0; i < a.length; i++) distinto |= a.charCodeAt(i) ^ esperado.charCodeAt(i);
+  return distinto === 0;
 }

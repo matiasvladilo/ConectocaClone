@@ -4,6 +4,7 @@
 // HTML de correo: solo tablas y estilos en línea (Gmail/Outlook ignoran CSS externo y SVG).
 
 export const REMITENTE = 'La Oca <no-responder@laoca.info>';
+export const RESPONDER_A = 'contacto@laoca.info';
 
 export interface DatosCorreo {
   codigo: string;
@@ -109,13 +110,13 @@ ${cuerpo}
 </td></tr>
 <tr><td style="padding:18px 28px 26px;border-top:1px solid ${C.bordeSuave}">
 <p style="margin:0 0 4px;font-size:13px;font-weight:700;color:${C.navy}">La Oca</p>
-<p style="margin:0;font-size:12px;line-height:1.5;color:${C.texto2}">Recibes este correo porque hiciste un pedido en la web de La Oca. Este correo es automático: no lo respondas.</p>
+<p style="margin:0;font-size:12px;line-height:1.5;color:${C.texto2}">Recibes este correo porque hiciste un pedido en la web de La Oca. ¿Dudas sobre tu pedido? Responde este correo y te ayudamos.</p>
 </td></tr></table></td></tr></table></body></html>`;
 }
 
 const negrita = (s: string) => `<b style="color:${C.texto}">${s}</b>`;
 const lineasTexto = (d: DatosCorreo) => d.items.map((i) => `${i.cantidad} × ${i.nombre}: ${pesos(i.subtotal)}`).join('\n');
-const PIE_TEXTO = 'La Oca · Recibes este correo porque hiciste un pedido en la web de La Oca. Este correo es automático: no lo respondas.';
+const PIE_TEXTO = 'La Oca · Recibes este correo porque hiciste un pedido en la web de La Oca. ¿Dudas sobre tu pedido? Responde este correo y te ayudamos.';
 
 export function correoCompra(d: DatosCorreo, o: OpcionesCorreo): Correo {
   const dia = fechaLarga(d.fechaRetiro);
@@ -156,6 +157,30 @@ export function correoEntregado(d: DatosCorreo, o: OpcionesCorreo): Correo {
   };
 }
 
+export function correoCancelado(d: DatosCorreo, o: OpcionesCorreo): Correo {
+  const dia = fechaLarga(d.fechaRetiro);
+  const cuerpo = seccion('TU PEDIDO') + detalle(d);
+  return {
+    subject: `Tu pedido ${d.codigo} fue cancelado`,
+    html: marco(o, 'PEDIDO CANCELADO', 'Cancelamos tu pedido',
+      `Cancelamos tu pedido ${negrita(escapar(d.codigo))} de ${escapar(d.local.nombre)} para el ${dia}. Te devolveremos ${pesos(d.total)} a tu tarjeta; según tu banco, puede tardar algunos días hábiles.`, cuerpo),
+    text: `Cancelamos tu pedido ${d.codigo} de ${d.local.nombre} para el ${dia}. Te devolveremos ${pesos(d.total)} a tu tarjeta; según tu banco, puede tardar algunos días hábiles.\n\n${lineasTexto(d)}\nTotal pagado: ${pesos(d.total)}\n\n${PIE_TEXTO}`,
+  };
+}
+
+/** Aviso interno: SumUp cobró y no hay pedido. */
+export function correoRevisar(d: { pagoId: string; checkoutId: string; total: number; correo: string; problema: string }): Correo {
+  const datos: [string, string][] = [
+    ['Pago', d.pagoId], ['Checkout SumUp', d.checkoutId], ['Total', pesos(d.total)], ['Cliente', d.correo], ['Problema', d.problema],
+  ];
+  const intro = 'SumUp cobró un pago web y el pedido no se pudo crear. Revísalo y devuelve o crea el pedido.';
+  return {
+    subject: 'Pago web sin pedido · revisar',
+    html: `<!doctype html><html lang="es"><body><p>${intro}</p><ul>${datos.map(([a, b]) => `<li><b>${a}:</b> ${escapar(b)}</li>`).join('')}</ul></body></html>`,
+    text: `${intro}\n\n${datos.map(([a, b]) => `${a}: ${b}`).join('\n')}`,
+  };
+}
+
 /** Envía con Resend. Lanza si falta la clave, si Resend rechaza o si tarda más de 8 s. */
 export async function enviarCorreo(apiKey: string, to: string, correo: Correo, fetchFn: typeof fetch = fetch, idempotencia?: string): Promise<void> {
   if (!apiKey) throw new Error('Falta RESEND_API_KEY');
@@ -168,7 +193,7 @@ export async function enviarCorreo(apiKey: string, to: string, correo: Correo, f
     const r = await fetchFn('https://api.resend.com/emails', {
       method: 'POST',
       headers: cabeceras,
-      body: JSON.stringify({ from: REMITENTE, to, subject: correo.subject, html: correo.html, text: correo.text }),
+      body: JSON.stringify({ from: REMITENTE, to, reply_to: RESPONDER_A, subject: correo.subject, html: correo.html, text: correo.text }),
       signal: controller.signal,
     });
     if (!r.ok) {

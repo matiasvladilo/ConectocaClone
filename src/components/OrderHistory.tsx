@@ -121,7 +121,6 @@ export function OrderHistory({ orders, onBack, onViewOrder, userName, userRole, 
   const [filterStatus, setFilterStatus] = useState<FilterStatus>('all');
   const [viewMode, setViewMode] = useState<ViewMode>('list');
   const [editingOrder, setEditingOrder] = useState<Order | null>(null);
-  const canEdit = canEditOrder(userRole);
   const [sortBy, setSortBy] = useState<SortOption>('date-desc');
   const [currentPage, setCurrentPage] = useState(1);
   const [showFilters, setShowFilters] = useState(false);
@@ -407,7 +406,7 @@ export function OrderHistory({ orders, onBack, onViewOrder, userName, userRole, 
   // Una fila/tarjeta de pedido. Lista: fila agrupada estilo iOS. Grilla: misma
   // información en una tarjeta blanca.
   const renderEditar = (order: Order, compacto: boolean) =>
-    canEdit && ['pending', 'in_progress', 'completed'].includes(order.status) ? (
+    canEditOrder(userRole, order.notes) && ['pending', 'in_progress', 'completed'].includes(order.status) ? (
       <button
         type="button"
         aria-label="Editar pedido"

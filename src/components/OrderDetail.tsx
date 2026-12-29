@@ -21,7 +21,7 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { EditOrderDialog } from './EditOrderDialog';
-import { canEditOrder } from '../utils/orderPermissions';
+import { canCancelOrder, canDeleteOrder, canEditOrder } from '../utils/orderPermissions';
 
 // Paleta de sistema de iOS (misma familia que "Mi cuenta", Historial y Nuevo pedido).
 const IOS = {
@@ -117,7 +117,7 @@ export function OrderDetail({ order, onBack, onDelete, onStatusChange, userRole,
   const [isUpdating, setIsUpdating] = useState(false);
   const [showDeliveryGuide, setShowDeliveryGuide] = useState(false);
   const [editingOrder, setEditingOrder] = useState<Order | null>(null);
-  const canEdit = canEditOrder(userRole);
+  const canEdit = canEditOrder(userRole, order.notes);
 
   const handleDelete = async () => {
     if (!onDelete) return;
@@ -163,6 +163,10 @@ export function OrderDetail({ order, onBack, onDelete, onStatusChange, userRole,
       const progress = { in_progress: 25, completed: 50, dispatched: 75, delivered: 100 }[newStatus as 'in_progress'] ?? 0;
       await onStatusChange(order.id, newStatus, progress);
       toast.success(`Estado actualizado a ${etiqueta}`);
+      if (newStatus === 'cancelled' && pedidoWeb(order.notes)) {
+        const web = pedidoWeb(order.notes)!;
+        toast.warning(`Recuerda devolver ${formatCLP(order.total || 0)} en SumUp: panel de SumUp → Ventas → la venta de ${web.cliente} por ${formatCLP(order.total || 0)} (pedido ${web.codigo}).`, { duration: 15000 });
+      }
     } catch (error) {
       console.error('Error changing status:', error);
       toast.error('Error al actualizar');
@@ -407,7 +411,7 @@ export function OrderDetail({ order, onBack, onDelete, onStatusChange, userRole,
                   <option value="completed">Listo</option>
                   <option value="dispatched">Despachado</option>
                   <option value="delivered">Recibido/Entregado</option>
-                  <option value="cancelled">Cancelado</option>
+                  {(cancelado || canCancelOrder(userRole, order.notes)) && <option value="cancelled">Cancelado</option>}
                 </select>
               </label>
             </div>
@@ -434,7 +438,7 @@ export function OrderDetail({ order, onBack, onDelete, onStatusChange, userRole,
               Imprimir guía de despacho
             </button>
           )}
-          {onDelete && (
+          {onDelete && canDeleteOrder(order.notes) && (
             <AlertDialog>
               <AlertDialogTrigger asChild>
                 <button type="button" disabled={isDeleting} style={botonAccion('destructivo')}>

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { LIMITES, ORIGENES_APP, codigoEntrada, errorLocal, tokenDe, armarCatalogo, entradaPedido, errorDesdeRpc, listaOrigenes, origenPermitido, respuestaPedido } from './logica.ts';
+import { LIMITES, ORIGENES_APP, codigoEntrada, errorLocal, tokenDe, armarCatalogo, entradaPago, errorDesdeRpc, listaOrigenes, origenPermitido, respuestaPedido, esJson, mismoSecreto } from './logica.ts';
 
 test('origenPermitido acepta localhost y los orígenes configurados', () => {
   const lista = ['https://laoca.info'];
@@ -11,26 +11,24 @@ test('origenPermitido acepta localhost y los orígenes configurados', () => {
   assert.equal(origenPermitido('', lista), false);
 });
 
-test('entradaPedido deja solo los campos esperados y descarta precios', () => {
-  const r = entradaPedido({
+test('entradaPago deja solo los campos esperados y descarta precios', () => {
+  const r = entradaPago({
     items: [{ empanadaId: 'a', cantidad: 2, precioUnitario: 1 }],
     localId: 'l', fechaRetiro: '2026-12-31', total: 1,
     cliente: { nombre: 'Ana', correo: 'a@b.cl', telefono: '987654321', extra: 'x' },
-    pagoRef: 'simulado-1',
   });
   assert.deepEqual(r, {
     items: [{ empanadaId: 'a', cantidad: 2 }],
     localId: 'l', fechaRetiro: '2026-12-31',
     cliente: { nombre: 'Ana', correo: 'a@b.cl', telefono: '987654321' },
-    pagoRef: 'simulado-1',
   });
 });
 
-test('entradaPedido rechaza formas inválidas', () => {
-  assert.equal(entradaPedido(null), null);
-  assert.equal(entradaPedido({ items: 'x' }), null);
-  assert.equal(entradaPedido({ items: [], localId: 'l', fechaRetiro: 'f', cliente: {}, pagoRef: 'p' }), null);
-  assert.equal(entradaPedido({ items: new Array(51).fill({ empanadaId: 'a', cantidad: 1 }), localId: 'l', fechaRetiro: 'f', cliente: { nombre: '', correo: '', telefono: '' }, pagoRef: 'p' }), null);
+test('entradaPago rechaza formas inválidas', () => {
+  assert.equal(entradaPago(null), null);
+  assert.equal(entradaPago({ items: 'x' }), null);
+  assert.equal(entradaPago({ items: [], localId: 'l', fechaRetiro: 'f', cliente: {} }), null);
+  assert.equal(entradaPago({ items: new Array(51).fill({ empanadaId: 'a', cantidad: 1 }), localId: 'l', fechaRetiro: 'f', cliente: { nombre: '', correo: '', telefono: '' } }), null);
 });
 
 test('errorDesdeRpc traduce los códigos conocidos', () => {
@@ -62,15 +60,22 @@ const conLargo = (campo: keyof typeof LIMITES, largo: number) => {
     items: [{ empanadaId: v('empanadaId'), cantidad: 1 }],
     localId: v('localId'), fechaRetiro: v('fechaRetiro'),
     cliente: { nombre: v('nombre'), correo: v('correo'), telefono: v('telefono') },
-    pagoRef: v('pagoRef'),
   };
 };
 
-test('entradaPedido acepta cada campo justo en su límite y rechaza uno más', () => {
+test('entradaPago acepta cada campo justo en su límite y rechaza uno más', () => {
   for (const [campo, max] of Object.entries(LIMITES) as [keyof typeof LIMITES, number][]) {
-    assert.notEqual(entradaPedido(conLargo(campo, max)), null, `${campo} en el límite`);
-    assert.equal(entradaPedido(conLargo(campo, max + 1)), null, `${campo} sobre el límite`);
+    assert.notEqual(entradaPago(conLargo(campo, max)), null, `${campo} en el límite`);
+    assert.equal(entradaPago(conLargo(campo, max + 1)), null, `${campo} sobre el límite`);
   }
+});
+
+test('entradaPago ignora pagoRef, precios y totales que mande la web', () => {
+  const r = entradaPago({
+    items: [{ empanadaId: 'a', cantidad: 2, precio: 1 }], localId: 'l', fechaRetiro: '2026-12-31',
+    cliente: { nombre: 'Ana', correo: 'a@b.cl', telefono: '912345678' }, pagoRef: 'x', total: 1,
+  });
+  assert.deepEqual(r, { items: [{ empanadaId: 'a', cantidad: 2 }], localId: 'l', fechaRetiro: '2026-12-31', cliente: { nombre: 'Ana', correo: 'a@b.cl', telefono: '912345678' } });
 });
 
 test('listaOrigenes limpia espacios y entradas vacías', () => {
@@ -120,4 +125,19 @@ test('errorLocal traduce los rechazos de la base', () => {
 test('listaOrigenes quita la barra final y ORIGENES_APP trae las apps móviles', () => {
   assert.deepEqual(listaOrigenes('https://conectoca.app/, https://laoca.info'), ['https://conectoca.app', 'https://laoca.info']);
   assert.deepEqual(ORIGENES_APP, ['capacitor://localhost', 'https://localhost']);
+});
+
+test('esJson exige application/json', () => {
+  assert.equal(esJson('application/json'), true);
+  assert.equal(esJson('application/json; charset=utf-8'), true);
+  assert.equal(esJson('text/plain'), false);
+  assert.equal(esJson(undefined), false);
+});
+
+test('mismoSecreto compara sin atajos y rechaza vacíos', () => {
+  assert.equal(mismoSecreto('abc123', 'abc123'), true);
+  assert.equal(mismoSecreto('abc124', 'abc123'), false);
+  assert.equal(mismoSecreto('abc', 'abc123'), false);
+  assert.equal(mismoSecreto('', ''), false);
+  assert.equal(mismoSecreto(undefined, 'abc'), false);
 });

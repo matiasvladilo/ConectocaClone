@@ -28,6 +28,7 @@ test('cada tipo reserva su columna y manda su correo', async () => {
     ['compra', 'Tu pedido OCA-K3F4 está confirmado'],
     ['recibido', 'Tu pedido ya está en La Oca La Reina'],
     ['entregado', 'Retiraste tu pedido OCA-K3F4'],
+    ['cancelado', 'Tu pedido OCA-K3F4 fue cancelado'],
   ] as const) {
     const { d, registro } = deps();
     assert.equal(await avisar(d, 'pw-1', tipo, opciones), 'enviado');
@@ -36,7 +37,7 @@ test('cada tipo reserva su columna y manda su correo', async () => {
     assert.deepEqual(registro.idempotencias, [`pw-1:${tipo}`]);
     assert.deepEqual(registro.liberados, []);
   }
-  assert.deepEqual(COLUMNA_CORREO, { compra: 'correo_compra_at', recibido: 'correo_recibido_at', entregado: 'correo_entregado_at' });
+  assert.deepEqual(COLUMNA_CORREO, { compra: 'correo_compra_at', recibido: 'correo_recibido_at', entregado: 'correo_entregado_at', cancelado: 'correo_cancelado_at' });
 });
 
 test('si ya se mandó, no se manda de nuevo', async () => {

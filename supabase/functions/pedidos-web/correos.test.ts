@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  REMITENTE, correoCompra, correoEntregado, correoRecibido, enSantiago, enviarCorreo, escapar, fechaLarga, pesos, primerNombre,
+  REMITENTE, RESPONDER_A, correoCancelado, correoCompra, correoEntregado, correoRecibido, correoRevisar, enSantiago, enviarCorreo, escapar, fechaLarga, pesos, primerNombre,
   type DatosCorreo,
 } from './correos.ts';
 
@@ -95,6 +95,32 @@ test('enviarCorreo manda a Resend con el remitente de La Oca', async () => {
   assert.equal((llamada!.init.headers as Record<string, string>).Authorization, 'Bearer clave');
 });
 
+test('los cuatro correos invitan a responder y no dicen "no lo respondas"', () => {
+  for (const c of [correoCompra(datos, opciones), correoRecibido(datos, opciones), correoEntregado(datos, opciones), correoCancelado(datos, opciones)]) {
+    assert.ok(c.html.includes('¿Dudas sobre tu pedido? Responde este correo y te ayudamos.'));
+    assert.ok(c.text.includes('¿Dudas sobre tu pedido? Responde este correo y te ayudamos.'));
+    assert.ok(!c.html.includes('no lo respondas'));
+  }
+});
+
+test('correo de cancelación', () => {
+  const c = correoCancelado(datos, opciones);
+  assert.equal(c.subject, 'Tu pedido OCA-K3F4 fue cancelado');
+  for (const t of ['PEDIDO CANCELADO', 'OCA-K3F4', 'La Oca La Reina', 'miércoles 30 de diciembre', '$7.200', 'Te devolveremos $7.200 a tu tarjeta']) {
+    assert.ok(c.html.includes(t), `falta ${t}`);
+  }
+  assert.equal((c.html.match(/✓/g) ?? []).length, 0);
+  assert.ok(c.text.includes('Te devolveremos $7.200 a tu tarjeta'));
+});
+
+test('enviarCorreo manda reply_to a contacto@laoca.info', async () => {
+  let cuerpo: any = null;
+  const f = (async (_u: string, init: RequestInit) => { cuerpo = JSON.parse(String(init.body)); return new Response('{}', { status: 200 }); }) as unknown as typeof fetch;
+  await enviarCorreo('k', 'a@b.cl', correoCompra(datos, opciones), f);
+  assert.equal(RESPONDER_A, 'contacto@laoca.info');
+  assert.equal(cuerpo.reply_to, 'contacto@laoca.info');
+});
+
 test('enviarCorreo manda Idempotency-Key si se pasa, y no la manda si no', async () => {
   const cabeceras: Record<string, string>[] = [];
   const fakeFetch = (async (_url: string, init: RequestInit) => {
@@ -114,4 +140,11 @@ test('enviarCorreo lanza si Resend rechaza o falta la clave', async () => {
   const aceptaSiLlega = (async () => { llamadas++; return new Response('{}', { status: 200 }); }) as unknown as typeof fetch;
   await assert.rejects(enviarCorreo('', 'a@b.cl', correoCompra(datos, opciones), aceptaSiLlega), /RESEND_API_KEY/);
   assert.equal(llamadas, 0);
+});
+
+test('correoRevisar lleva los datos del pago y escapa el HTML', () => {
+  const c = correoRevisar({ pagoId: 'p1', checkoutId: 'chk_1', total: 7200, correo: 'ana@correo.cl', problema: '<b>stock</b>' });
+  assert.equal(c.subject, 'Pago web sin pedido · revisar');
+  for (const dato of ['p1', 'chk_1', '$7.200', 'ana@correo.cl', '<b>stock</b>']) assert.ok(c.text.includes(dato), dato);
+  assert.ok(c.html.includes('&lt;b&gt;stock&lt;/b&gt;'));
 });

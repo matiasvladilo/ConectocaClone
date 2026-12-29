@@ -58,7 +58,6 @@ export function DispatchOrders({
   const [statusFilter, setStatusFilter] = useState<OrderStatus | 'ALL'>('ALL');
   const [selectedOrderForPrint, setSelectedOrderForPrint] = useState<Order | null>(null);
   const [editingOrder, setEditingOrder] = useState<Order | null>(null);
-  const canEdit = canEditOrder(userRole);
 
   const getStatusColor = (status: OrderStatus) => {
     switch (status) {
@@ -535,7 +534,7 @@ export function DispatchOrders({
                             </div>
 
                             {/* Edit Button */}
-                            {canEdit && isOrderEditableStatus(order.status) && (
+                            {canEditOrder(userRole, order.notes) && isOrderEditableStatus(order.status) && (
                               <Button
                                 size="sm"
                                 variant="outline"
