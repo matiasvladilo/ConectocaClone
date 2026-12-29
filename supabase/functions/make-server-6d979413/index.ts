@@ -274,7 +274,9 @@ function toOrderItem(r: any) {
 }
 
 async function esPedidoWeb(orderId: string): Promise<boolean> {
-  const { data } = await supabaseAdmin.from('pedidos_web').select('id').eq('order_id', orderId).limit(1);
+  const { data, error } = await supabaseAdmin.from('pedidos_web').select('id').eq('order_id', orderId).limit(1);
+  // Si no se puede saber, no se deja pasar: el catch de la ruta responde 500.
+  if (error) throw error;
   return Boolean(data && data.length > 0);
 }
 const SOLO_ADMIN_WEB = 'Solo el admin puede editar o cancelar un pedido web';
@@ -2233,9 +2235,16 @@ app.put("/make-server-6d979413/orders/:id", async (c) => {
     if (!puedeEditar) {
       return c.json({ error: 'No tienes permiso para editar este pedido' }, 403);
     }
-    if (profile?.role !== 'admin' && await esPedidoWeb(orderId)) return c.json({ error: SOLO_ADMIN_WEB }, 403);
     const updates = await c.req.json();
     const { products, total, notes, deadline, customerName, deliveryAddress, status } = updates;
+
+    // El KDS de pastelería usa esta ruta mandando solo `itemStatuses`, que aquí
+    // no se escribe: la regla de pedidos web aplica si viene algo que sí.
+    const cambiaElPedido = [products, total, notes, deadline, customerName, deliveryAddress, status]
+      .some((v) => v !== undefined);
+    if (cambiaElPedido && profile?.role !== 'admin' && await esPedidoWeb(orderId)) {
+      return c.json({ error: SOLO_ADMIN_WEB }, 403);
+    }
 
     const updateData: any = {};
     if (total !== undefined) updateData.total = parseFloat(total);
