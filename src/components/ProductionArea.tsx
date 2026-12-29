@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { Order } from '../App';
+import { EtiquetaWeb } from './EtiquetaWeb';
 import { DeliveryGuide } from './DeliveryGuide';
 import { motion, AnimatePresence } from 'motion/react';
 import { SwipeableOrderCard } from './SwipeableOrderCard';
@@ -472,6 +473,7 @@ export function ProductionArea({ orders, onBack, onUpdateOrderStatus, accessToke
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                       {prioritario && <Star style={{ width: 15, height: 15, color: IOS.amarillo, fill: IOS.amarillo, flexShrink: 0 }} />}
                       <span className="truncate" style={{ flex: 1, fontSize: 17, fontWeight: 600, color: IOS.texto }}>{order.customerName}</span>
+                      <EtiquetaWeb notas={order.notes} />
                       <span style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 13, fontWeight: 600, color, flexShrink: 0 }}>
                         <span style={{ width: 7, height: 7, borderRadius: 4, background: color }} />
                         {ETIQUETA_ESTADO[order.status] ?? order.status}
@@ -619,6 +621,7 @@ function HojaPedido({
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 16px 12px' }}>
           <div style={{ flex: 1, minWidth: 0 }}>
             <p className="truncate" style={{ fontSize: 20, fontWeight: 700, color: IOS.texto }}>{order.customerName}</p>
+            <EtiquetaWeb notas={order.notes} conCliente />
             <p style={{ fontSize: 13, color: IOS.secundario }}>
               Pedido #{order.id.slice(0, 8).toUpperCase()} · {hora(order.createdAt || order.date)}
             </p>

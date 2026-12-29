@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { useState, useRef } from 'react';
 import { toast } from 'sonner';
+import { AvisoWebGuia } from './EtiquetaWeb';
 
 export interface StandardDeliveryGuideProps {
   order: Order;
@@ -124,6 +125,7 @@ export function StandardDeliveryGuideContent({
                 <div>
                   <p className="text-xs text-gray-500">Nombre / Razón Social</p>
                   <p className="text-sm font-medium text-gray-900">{order.customerName}</p>
+                  <AvisoWebGuia notas={order.notes} />
                 </div>
                 {order.deliveryAddress && (
                   <div>
@@ -331,6 +333,7 @@ export function StandardDeliveryGuideContent({
                   <div>
                     <p className="text-xs text-gray-600">Nombre / Razón Social</p>
                     <p className="text-sm font-medium text-gray-900">{order.customerName}</p>
+                    <AvisoWebGuia notas={order.notes} />
                   </div>
                   {order.deliveryAddress && (
                     <div className="mt-2">
