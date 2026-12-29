@@ -1,11 +1,13 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { createClient } from './supabase/client';
-import type { EstadoWeb } from './pedidosWeb';
+import type { EstadoWeb, PasoLocal } from './pedidosWeb';
+import { projectId } from './supabase/info';
 
 export interface ItemPedidoWeb { productId: string; nombre: string; cantidad: number; precioUnitario: number; subtotal: number }
 export interface PedidoWebLocal {
   codigo: string; cliente_nombre: string; cliente_telefono: string; fecha_retiro: string; total: number;
   items: ItemPedidoWeb[]; estado: EstadoWeb; estado_pedido: string | null; entregado_at: string | null; created_at: string;
+  recibido_at: string | null;
 }
 export interface ProductoWeb { product_id: string; nombre_publico: string; precio_publico: number; marca: string; dibujo: string; orden: number; activo: boolean; nombre_interno: string }
 export interface LocalWeb { profile_id: string; nombre_cuenta: string; nombre_publico: string; direccion: string; horario: string; acepta_pedidos: boolean; orden: number; existe: boolean }
@@ -16,9 +18,26 @@ function db(): SupabaseClient {
   return createClient() as unknown as SupabaseClient;
 }
 
-/** Mensaje de un error de RPC (`RAISE EXCEPTION 'CODIGO'`). */
-function codigoDe(error: { message?: string } | null): string {
-  return (error?.message ?? '').trim();
+const URL_PUERTA = `https://${projectId}.supabase.co/functions/v1/pedidos-web`;
+
+/** "Recibido" y "Entregar" pasan por la puerta: marca el paso y le manda el correo al cliente. */
+async function pasoLocal(paso: PasoLocal, codigo: string): Promise<{ correo: boolean }> {
+  const { data } = await db().auth.getSession();
+  const token = data.session?.access_token;
+  if (!token) throw new Error('NO_AUTORIZADO');
+  let r: Response;
+  try {
+    r = await fetch(`${URL_PUERTA}/local/${paso}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ codigo }),
+    });
+  } catch {
+    throw new Error('SIN_CONEXION');
+  }
+  const cuerpo = (await r.json().catch(() => null)) as { error?: unknown; correo?: unknown } | null;
+  if (!r.ok) throw new Error(typeof cuerpo?.error === 'string' ? cuerpo.error : 'ERROR_INTERNO');
+  return { correo: cuerpo?.correo === true };
 }
 
 export const pedidosWebApi = {
@@ -34,10 +53,13 @@ export const pedidosWebApi = {
     return ((data ?? []) as PedidoWebLocal[])[0] ?? null;
   },
 
-  /** Lanza Error cuyo message es el código del servidor (CODIGO_NO_ENCONTRADO, YA_ENTREGADO:…, etc.). */
-  async entregar(codigo: string): Promise<void> {
-    const { error } = await db().rpc('entregar_pedido_web', { p_codigo: codigo });
-    if (error) throw new Error(codigoDe(error));
+  /** Lanzan Error cuyo message es el código del servidor (CODIGO_NO_ENCONTRADO, YA_ENTREGADO:…, YA_RECIBIDO, etc.). */
+  recibir(codigo: string): Promise<{ correo: boolean }> {
+    return pasoLocal('recibir', codigo);
+  },
+
+  entregar(codigo: string): Promise<{ correo: boolean }> {
+    return pasoLocal('entregar', codigo);
   },
 
   async localAceptaPedidos(profileId: string): Promise<boolean> {

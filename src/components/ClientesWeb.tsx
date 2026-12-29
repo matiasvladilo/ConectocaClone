@@ -1,7 +1,7 @@
 import React from 'react';
 import { ArrowLeft, ChevronRight, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
-import { agruparPorDia, estadoVisible, fechaHoySantiago, mensajeEntrega, normalizarCodigo, type Tono } from '../utils/pedidosWeb';
+import { agruparPorDia, avisoPaso, estadoVisible, fechaHoySantiago, mensajeEntrega, normalizarCodigo, type PasoLocal, type Tono } from '../utils/pedidosWeb';
 import { pedidosWebApi, type PedidoWebLocal } from '../utils/pedidosWebApi';
 
 const IOS = {
@@ -34,7 +34,7 @@ export function ClientesWeb({ onBack }: { onBack: () => void }) {
   const [buscando, setBuscando] = React.useState(false);
   const [aviso, setAviso] = React.useState<string | null>(null);
   const [detalle, setDetalle] = React.useState<PedidoWebLocal | null>(null);
-  const [entregando, setEntregando] = React.useState(false);
+  const [procesando, setProcesando] = React.useState<PasoLocal | null>(null);
   const [pedidos, setPedidos] = React.useState<PedidoWebLocal[]>([]);
   const [cargando, setCargando] = React.useState(true);
   const [errorLista, setErrorLista] = React.useState(false);
@@ -91,14 +91,19 @@ export function ClientesWeb({ onBack }: { onBack: () => void }) {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const entregar = async (pedido: PedidoWebLocal) => {
-    if (!window.confirm(`¿Entregar el pedido ${pedido.codigo} a ${pedido.cliente_nombre}?`)) return;
-    setEntregando(true);
+  const ejecutarPaso = async (paso: PasoLocal, pedido: PedidoWebLocal) => {
+    const pregunta = paso === 'recibir'
+      ? `¿Marcar como recibido el pedido ${pedido.codigo}? Le avisaremos a ${pedido.cliente_nombre} por correo que ya puede retirarlo.`
+      : `¿Entregar el pedido ${pedido.codigo} a ${pedido.cliente_nombre}?`;
+    if (!window.confirm(pregunta)) return;
+    setProcesando(paso);
     try {
-      await pedidosWebApi.entregar(pedido.codigo);
-      toast.success('Pedido entregado');
+      const { correo } = paso === 'recibir' ? await pedidosWebApi.recibir(pedido.codigo) : await pedidosWebApi.entregar(pedido.codigo);
+      const aviso = avisoPaso(paso, correo);
+      if (aviso.tipo === 'exito') toast.success(aviso.texto);
+      else toast.warning(aviso.texto);
     } catch (err) {
-      toast.error(mensajeEntrega(err instanceof Error ? err.message : ''));
+      toast.error(mensajeEntrega(err instanceof Error ? err.message : '', paso));
     }
     // Se recarga también cuando falla: el estado pudo cambiar en otro equipo.
     try {
@@ -109,7 +114,7 @@ export function ClientesWeb({ onBack }: { onBack: () => void }) {
       setDetalle((abierto) => (abierto?.codigo === pedido.codigo ? null : abierto));
     }
     await cargar();
-    setEntregando(false);
+    setProcesando(null);
   };
 
   return (
@@ -155,8 +160,9 @@ export function ClientesWeb({ onBack }: { onBack: () => void }) {
         {detalle && (
           <Detalle
             pedido={detalle}
-            entregando={entregando}
-            onEntregar={() => entregar(detalle)}
+            procesando={procesando}
+            onRecibir={() => ejecutarPaso('recibir', detalle)}
+            onEntregar={() => ejecutarPaso('entregar', detalle)}
             onCerrar={() => setDetalle(null)}
           />
         )}
@@ -209,7 +215,7 @@ export function ClientesWeb({ onBack }: { onBack: () => void }) {
 const totalEmpanadas = (pedido: PedidoWebLocal) => pedido.items.reduce((suma, item) => suma + item.cantidad, 0);
 
 function Etiqueta({ pedido }: { pedido: PedidoWebLocal }) {
-  const { etiqueta, tono } = estadoVisible(pedido.estado, pedido.estado_pedido);
+  const { etiqueta, tono } = estadoVisible(pedido.estado, pedido.estado_pedido, pedido.recibido_at);
   return (
     <span style={{ display: 'inline-block', borderRadius: 999, padding: '2px 10px', fontSize: 12, fontWeight: 600, color: '#fff', background: COLOR_TONO[tono] }}>
       {etiqueta}
@@ -217,13 +223,14 @@ function Etiqueta({ pedido }: { pedido: PedidoWebLocal }) {
   );
 }
 
-function Detalle({ pedido, entregando, onEntregar, onCerrar }: {
+function Detalle({ pedido, procesando, onRecibir, onEntregar, onCerrar }: {
   pedido: PedidoWebLocal;
-  entregando: boolean;
+  procesando: PasoLocal | null;
+  onRecibir: () => void;
   onEntregar: () => void;
   onCerrar: () => void;
 }) {
-  const { puedeEntregar } = estadoVisible(pedido.estado, pedido.estado_pedido);
+  const { puedeEntregar, puedeRecibir } = estadoVisible(pedido.estado, pedido.estado_pedido, pedido.recibido_at);
   return (
     <div style={{ ...tarjeta, padding: 16, marginTop: 12 }}>
       <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12 }}>
@@ -253,11 +260,22 @@ function Detalle({ pedido, entregando, onEntregar, onCerrar }: {
         <span style={{ fontSize: 17, fontWeight: 700, color: IOS.texto }}>Total {pesos(pedido.total)}</span>
       </div>
 
-      {puedeEntregar && (
-        <button type="button" onClick={onEntregar} disabled={entregando} className="boton-ios"
-          style={{ ...botonPrimario, width: '100%', height: 50, marginTop: 14, opacity: entregando ? 0.6 : 1 }}>
-          Entregar
+      {puedeRecibir && (
+        <button type="button" onClick={onRecibir} disabled={procesando !== null} className="boton-ios"
+          style={{ ...botonSecundario, width: '100%', height: 50, marginTop: 14, opacity: procesando ? 0.6 : 1 }}>
+          {procesando === 'recibir' ? 'Marcando…' : 'Recibido'}
         </button>
+      )}
+      {puedeEntregar && (
+        <button type="button" onClick={onEntregar} disabled={procesando !== null} className="boton-ios"
+          style={{ ...botonPrimario, width: '100%', height: 50, marginTop: puedeRecibir ? 10 : 14, opacity: procesando ? 0.6 : 1 }}>
+          {procesando === 'entregar' ? 'Entregando…' : 'Entregar'}
+        </button>
+      )}
+      {puedeRecibir && (
+        <p style={{ fontSize: 13, color: IOS.secundario, marginTop: 8, textAlign: 'center' }}>
+          Toca "Recibido" cuando el pedido llegue al local: le avisamos al cliente por correo.
+        </p>
       )}
     </div>
   );
@@ -275,5 +293,10 @@ const botonRedondo: React.CSSProperties = {
 
 const botonPrimario: React.CSSProperties = {
   height: 44, borderRadius: 12, border: 'none', background: IOS.azul, color: '#fff',
+  fontSize: 17, fontWeight: 600, cursor: 'pointer',
+};
+
+const botonSecundario: React.CSSProperties = {
+  height: 44, borderRadius: 12, border: `1.5px solid ${IOS.azul}`, background: '#fff', color: IOS.azul,
   fontSize: 17, fontWeight: 600, cursor: 'pointer',
 };
