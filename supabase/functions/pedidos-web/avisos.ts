@@ -2,15 +2,16 @@
 // (correo_X_at = now() solo si estaba vacío), después lo envía; si el envío
 // falla, libera la reserva. Sin Deno ni Supabase aquí: el index le pasa las
 // operaciones (deps), así se prueba con node --test.
-import { correoCompra, correoEntregado, correoRecibido, type Correo, type DatosCorreo, type OpcionesCorreo } from './correos.ts';
+import { correoCancelado, correoCompra, correoEntregado, correoRecibido, type Correo, type DatosCorreo, type OpcionesCorreo } from './correos.ts';
 
-export type TipoAviso = 'compra' | 'recibido' | 'entregado';
+export type TipoAviso = 'compra' | 'recibido' | 'entregado' | 'cancelado';
 export type ResultadoAviso = 'enviado' | 'ya_enviado' | 'fallo';
 
 export const COLUMNA_CORREO: Record<TipoAviso, string> = {
   compra: 'correo_compra_at',
   recibido: 'correo_recibido_at',
   entregado: 'correo_entregado_at',
+  cancelado: 'correo_cancelado_at',
 };
 
 export interface FilaAviso {
@@ -38,6 +39,7 @@ const PLANTILLA: Record<TipoAviso, (d: DatosCorreo, o: OpcionesCorreo) => Correo
   compra: correoCompra,
   recibido: correoRecibido,
   entregado: correoEntregado,
+  cancelado: correoCancelado,
 };
 
 export async function avisar(deps: DepsAviso, id: string, tipo: TipoAviso, opciones: OpcionesCorreo): Promise<ResultadoAviso> {
