@@ -1,7 +1,9 @@
-// Puerta pública de la web de pedidos de La Oca (LaOcaWeb).
-// La web: leer el catálogo y registrar una compra (sin sesión), sobre el
-// negocio de PEDIDOS_WEB_BUSINESS_ID. La app Conectoca: "Recibido" y
-// "Entregar" de la sección Clientes, con la sesión del local.
+// Puerta pública de la web de pedidos de La Oca (LaOcaWeb), sobre el negocio
+// de PEDIDOS_WEB_BUSINESS_ID.
+// La web: catálogo, iniciar y confirmar el pago (SumUp), sin sesión.
+// SumUp: aviso de cambio de estado. La base: aviso interno de cancelación.
+// La app Conectoca: "Recibido" y "Entregar" de la sección Clientes, con la
+// sesión del local.
 // Cada paso le manda un correo al cliente (correos.ts / avisos.ts).
 // Se despliega con verify_jwt = false: la web la llama sin sesión; las rutas
 // del local validan el token llamando a la base con él.
@@ -10,11 +12,16 @@ import { cors } from 'npm:hono@4.12.5/cors';
 import { bodyLimit } from 'npm:hono@4.12.5/body-limit';
 import { createClient } from 'jsr:@supabase/supabase-js@2';
 import {
-  ORIGENES_APP, armarCatalogo, codigoEntrada, entradaPedido, errorDesdeRpc, errorLocal, listaOrigenes, origenPermitido,
-  respuestaPedido, tokenDe, type PedidoRpc,
+  ORIGENES_APP, armarCatalogo, codigoEntrada, entradaPago, errorDesdeRpc, errorLocal, esJson, listaOrigenes, mismoSecreto,
+  origenPermitido, respuestaPedido, tokenDe,
 } from './logica.ts';
 import { avisar, type DepsAviso, type FilaAviso, type TipoAviso } from './avisos.ts';
 import { enviarCorreo, type OpcionesCorreo } from './correos.ts';
+import { crearClienteSumUp } from './sumup.ts';
+import {
+  LIMITE_POR_CORREO, LIMITE_POR_EQUIPO, MINUTOS_INTENTO, confirmarPago, huella, ipDe, modoValido,
+  type DepsConfirmar, type PedidoRpcConId,
+} from './pagos.ts';
 
 function requerida(nombre: string): string {
   const v = Deno.env.get(nombre)?.trim();
@@ -23,8 +30,16 @@ function requerida(nombre: string): string {
 }
 
 const URL_SUPABASE = requerida('SUPABASE_URL');
+const URL_AVISO_SUMUP = `${URL_SUPABASE}/functions/v1/pedidos-web/sumup/aviso`;
 const CLAVE_ANONIMA = requerida('SUPABASE_ANON_KEY');
 const negocio = requerida('PEDIDOS_WEB_BUSINESS_ID');
+const modo = Deno.env.get('PEDIDOS_WEB_MODO')?.trim();
+if (!modoValido(modo, negocio)) {
+  throw new Error('PEDIDOS_WEB_MODO y PEDIDOS_WEB_BUSINESS_ID no cuadran (prueba = La Oca Pruebas; real = otro negocio)');
+}
+const secretoInterno = requerida('PEDIDOS_WEB_SECRETO_INTERNO');
+const codigoComercio = requerida('SUMUP_MERCHANT_CODE');
+const sumup = crearClienteSumUp(requerida('SUMUP_API_KEY'));
 const origenes = [
   ...listaOrigenes(Deno.env.get('PEDIDOS_WEB_ORIGENES')),
   ...listaOrigenes(Deno.env.get('APP_PUBLIC_URL')),
@@ -62,6 +77,37 @@ const depsAviso: DepsAviso = {
   enviar: (to, correo, idempotencia) => enviarCorreo(claveResend, to, correo, fetch, idempotencia),
 };
 
+const depsConfirmar: DepsConfirmar = {
+  async leerIntento(id) {
+    const { data, error } = await supabase.from('pagos_web').select('id, checkout_id, estado, total')
+      .eq('id', id).eq('business_id', negocio).maybeSingle();
+    if (error) throw error;
+    return data;
+  },
+  obtenerCheckout: (id) => sumup.obtenerCheckout(id),
+  async crearPedido(pagoId) {
+    const { data, error } = await supabase.rpc('crear_pedido_web_pagado', { p_pago: pagoId });
+    if (error) throw error;
+    return data as PedidoRpcConId;
+  },
+  async marcar(pagoId, estado) {
+    const { error } = await supabase.from('pagos_web').update({ estado }).eq('id', pagoId).eq('estado', 'pendiente');
+    if (error) throw error;
+  },
+  avisarCompra: (pedidoWebId) => avisar(depsAviso, pedidoWebId, 'compra', opcionesCorreo),
+};
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+async function responderConfirmacion(c: Context) {
+  const pagoId = c.req.param('pagoId') ?? '';
+  if (!UUID.test(pagoId)) return c.json({ estado: 'no_encontrado' }, 404);
+  const r = await confirmarPago(depsConfirmar, pagoId);
+  if (r.estado === 'no_encontrado') return c.json(r, 404);
+  if (r.estado === 'pagado') return c.json({ estado: 'pagado', pedido: respuestaPedido(r.pedido) }, 200);
+  return c.json(r, 200);
+}
+
 const app = new Hono();
 
 app.use('/pedidos-web/*', cors({
@@ -89,32 +135,6 @@ app.get('/pedidos-web/catalogo', async (c) => {
 const limiteCuerpo = bodyLimit({
   maxSize: 16 * 1024,
   onError: (c) => c.json({ error: 'DATOS_INVALIDOS', mensaje: 'Revisa los datos del pedido.' }, 413),
-});
-
-app.post('/pedidos-web/pedidos', limiteCuerpo, async (c) => {
-  const entrada = entradaPedido(await c.req.json().catch(() => null));
-  if (!entrada) return c.json({ error: 'DATOS_INVALIDOS', mensaje: 'Revisa los datos del pedido.' }, 400);
-
-  const { data, error } = await supabase.rpc('crear_pedido_web', { p_business: negocio, p_pedido: entrada });
-  if (error) {
-    const r = errorDesdeRpc(error.message ?? '');
-    if (r.status === 500) console.error('crear_pedido_web', error);
-    return c.json({ error: r.error, mensaje: r.mensaje }, r.status);
-  }
-  if (!data) {
-    console.error('crear_pedido_web', 'respuesta vacía');
-    return c.json({ error: 'ERROR_INTERNO', mensaje: 'No pudimos registrar tu pedido. Intenta de nuevo.' }, 500);
-  }
-
-  // Correo 1. Un reintento con el mismo pagoRef devuelve el mismo pedido y la reserva evita mandarlo de nuevo.
-  // Si falla, la compra igual queda registrada: la respuesta a la web no cambia.
-  const pedido = data as PedidoRpc;
-  const { data: fila, error: errFila } = await supabase.from('pedidos_web').select('id')
-    .eq('business_id', negocio).eq('codigo', pedido.codigoRetiro).maybeSingle();
-  if (errFila || !fila) console.error('correo compra: no se encontró el pedido', pedido.codigoRetiro, errFila);
-  else await avisar(depsAviso, fila.id, 'compra', opcionesCorreo);
-
-  return c.json(respuestaPedido(pedido), 201);
 });
 
 const limiteLocal = bodyLimit({
@@ -146,6 +166,85 @@ async function pasoLocal(c: Context, rpc: 'recibir_pedido_web' | 'entregar_pedid
 
 app.post('/pedidos-web/local/recibir', limiteLocal, (c) => pasoLocal(c, 'recibir_pedido_web', 'recibido'));
 app.post('/pedidos-web/local/entregar', limiteLocal, (c) => pasoLocal(c, 'entregar_pedido_web', 'entregado'));
+
+app.post('/pedidos-web/pagos', limiteCuerpo, async (c) => {
+  if (!esJson(c.req.header('Content-Type'))) return c.json({ error: 'DATOS_INVALIDOS', mensaje: 'Revisa los datos del pedido.' }, 415);
+  const entrada = entradaPago(await c.req.json().catch(() => null));
+  if (!entrada) return c.json({ error: 'DATOS_INVALIDOS', mensaje: 'Revisa los datos del pedido.' }, 400);
+
+  const origen = await huella(ipDe({ forwarded: c.req.header('x-forwarded-for'), real: c.req.header('x-real-ip') }), secretoInterno);
+  const correo = entrada.cliente.correo.trim().toLowerCase();
+  const haceUnaHora = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+  const [porEquipo, porCorreo] = await Promise.all([
+    supabase.from('pagos_web').select('id', { count: 'exact', head: true }).eq('origen', origen).gte('created_at', haceUnaHora),
+    supabase.from('pagos_web').select('id', { count: 'exact', head: true }).eq('correo', correo).gte('created_at', haceUnaHora),
+  ]);
+  if (porEquipo.error || porCorreo.error) throw porEquipo.error ?? porCorreo.error;
+  if ((porEquipo.count ?? 0) >= LIMITE_POR_EQUIPO || (porCorreo.count ?? 0) >= LIMITE_POR_CORREO) {
+    return c.json({ error: 'DEMASIADOS_INTENTOS', mensaje: 'Hiciste muchos intentos. Espera un rato y vuelve a intentarlo.' }, 429);
+  }
+
+  const { data: valorizado, error } = await supabase.rpc('valorizar_pedido_web', { p_business: negocio, p_pedido: entrada });
+  if (error) {
+    const r = errorDesdeRpc(error.message ?? '');
+    if (r.status === 500) console.error('valorizar_pedido_web', error);
+    return c.json({ error: r.error, mensaje: r.mensaje }, r.status);
+  }
+
+  const pagoId = crypto.randomUUID();
+  const validoHasta = new Date(Date.now() + MINUTOS_INTENTO * 60 * 1000).toISOString();
+  const total = Number(valorizado.total);
+  const { error: errInsert } = await supabase.from('pagos_web').insert({
+    id: pagoId, business_id: negocio, estado: 'pendiente', pedido: valorizado, total, correo, origen, valido_hasta: validoHasta,
+  });
+  if (errInsert) throw errInsert;
+
+  let checkoutId: string;
+  try {
+    const checkout = await sumup.crearCheckout({
+      referencia: pagoId, monto: total, codigoComercio, descripcion: 'Pedido web La Oca', urlAviso: URL_AVISO_SUMUP, validoHasta,
+    });
+    checkoutId = checkout.id;
+  } catch (err) {
+    console.error('crearCheckout', err);
+    await supabase.from('pagos_web').update({ estado: 'fallido' }).eq('id', pagoId);
+    return c.json({ error: 'PAGO_NO_DISPONIBLE', mensaje: 'No pudimos iniciar el pago. Intenta de nuevo en un momento.' }, 502);
+  }
+  const { error: errChk } = await supabase.from('pagos_web').update({ checkout_id: checkoutId }).eq('id', pagoId);
+  if (errChk) throw errChk;
+
+  return c.json({ pagoId, checkoutId, total, items: valorizado.items, fechaRetiro: valorizado.fechaRetiro }, 201);
+});
+
+app.post('/pedidos-web/pagos/:pagoId/confirmar', responderConfirmacion);
+app.get('/pedidos-web/pagos/:pagoId', responderConfirmacion);
+
+// SumUp no manda Origin ni firma: se ignora el cuerpo salvo el id y siempre se re-consulta el checkout.
+app.post('/pedidos-web/sumup/aviso', limiteLocal, async (c) => {
+  const cuerpo = await c.req.json().catch(() => null) as { event_type?: unknown; id?: unknown } | null;
+  if (cuerpo?.event_type !== 'CHECKOUT_STATUS_CHANGED' || typeof cuerpo.id !== 'string' || cuerpo.id.length > 100) {
+    return c.body(null, 204);
+  }
+  const { data, error } = await supabase.from('pagos_web').select('id').eq('checkout_id', cuerpo.id).eq('business_id', negocio).maybeSingle();
+  if (error) { console.error('aviso SumUp: buscar intento', error); return c.body(null, 500); }
+  if (!data) return c.body(null, 204);
+  try {
+    await confirmarPago(depsConfirmar, data.id);
+    return c.body(null, 204);
+  } catch (err) {
+    console.error('aviso SumUp: confirmar', err);
+    return c.body(null, 500);
+  }
+});
+
+app.post('/pedidos-web/interno/cancelado', limiteLocal, async (c) => {
+  if (!mismoSecreto(c.req.header('x-secreto-interno'), secretoInterno)) return c.json({ error: 'NO_AUTORIZADO' }, 401);
+  const cuerpo = await c.req.json().catch(() => null) as { pedidoWebId?: unknown } | null;
+  const id = typeof cuerpo?.pedidoWebId === 'string' ? cuerpo.pedidoWebId : '';
+  if (!UUID.test(id)) return c.json({ error: 'DATOS_INVALIDOS' }, 400);
+  await avisar(depsAviso, id, 'cancelado', opcionesCorreo);
+  return c.body(null, 204);
+});
 
 app.notFound((c) => c.json({ error: 'NO_ENCONTRADO', mensaje: 'Ruta no encontrada.' }, 404));
 

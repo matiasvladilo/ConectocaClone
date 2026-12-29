@@ -130,3 +130,16 @@ export function errorLocal(mensajeRpc: string): { status: 401 | 404 | 409 | 500;
   if (m === 'NO_AUTORIZADO' || /jwt/i.test(m)) return { status: 401, error: 'NO_AUTORIZADO' };
   return { status: 500, error: 'ERROR_INTERNO' };
 }
+
+export function esJson(tipo: string | undefined | null): boolean {
+  return (tipo ?? '').split(';')[0].trim().toLowerCase() === 'application/json';
+}
+
+/** Comparación de largo fijo: no corta en el primer carácter distinto. */
+export function mismoSecreto(recibido: string | undefined | null, esperado: string): boolean {
+  const a = recibido ?? '';
+  if (!a || !esperado || a.length !== esperado.length) return false;
+  let distinto = 0;
+  for (let i = 0; i < a.length; i++) distinto |= a.charCodeAt(i) ^ esperado.charCodeAt(i);
+  return distinto === 0;
+}

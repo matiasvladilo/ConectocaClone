@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { LIMITES, ORIGENES_APP, codigoEntrada, errorLocal, tokenDe, armarCatalogo, entradaPago, errorDesdeRpc, listaOrigenes, origenPermitido, respuestaPedido } from './logica.ts';
+import { LIMITES, ORIGENES_APP, codigoEntrada, errorLocal, tokenDe, armarCatalogo, entradaPago, errorDesdeRpc, listaOrigenes, origenPermitido, respuestaPedido, esJson, mismoSecreto } from './logica.ts';
 
 test('origenPermitido acepta localhost y los orígenes configurados', () => {
   const lista = ['https://laoca.info'];
@@ -125,4 +125,19 @@ test('errorLocal traduce los rechazos de la base', () => {
 test('listaOrigenes quita la barra final y ORIGENES_APP trae las apps móviles', () => {
   assert.deepEqual(listaOrigenes('https://conectoca.app/, https://laoca.info'), ['https://conectoca.app', 'https://laoca.info']);
   assert.deepEqual(ORIGENES_APP, ['capacitor://localhost', 'https://localhost']);
+});
+
+test('esJson exige application/json', () => {
+  assert.equal(esJson('application/json'), true);
+  assert.equal(esJson('application/json; charset=utf-8'), true);
+  assert.equal(esJson('text/plain'), false);
+  assert.equal(esJson(undefined), false);
+});
+
+test('mismoSecreto compara sin atajos y rechaza vacíos', () => {
+  assert.equal(mismoSecreto('abc123', 'abc123'), true);
+  assert.equal(mismoSecreto('abc124', 'abc123'), false);
+  assert.equal(mismoSecreto('abc', 'abc123'), false);
+  assert.equal(mismoSecreto('', ''), false);
+  assert.equal(mismoSecreto(undefined, 'abc'), false);
 });
