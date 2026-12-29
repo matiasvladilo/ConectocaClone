@@ -66,6 +66,14 @@ BEGIN
 
   PERFORM set_config('request.jwt.claim.sub', loc::text, true);
   EXECUTE 'SET LOCAL ROLE authenticated';
+  -- Despachado pero sin "Recibido": no se entrega
+  BEGIN
+    PERFORM entregar_pedido_web(c1);
+    RAISE EXCEPTION 'E6b debía exigir Recibido';
+  EXCEPTION WHEN others THEN
+    IF SQLERRM <> 'NO_RECIBIDO' THEN RAISE EXCEPTION 'E6b vino %', SQLERRM; END IF;
+  END;
+  PERFORM recibir_pedido_web(c1);
   r := entregar_pedido_web(lower(c1));
   IF r->>'codigo' <> c1 THEN RAISE EXCEPTION 'E7 respuesta: %', r; END IF;
   BEGIN

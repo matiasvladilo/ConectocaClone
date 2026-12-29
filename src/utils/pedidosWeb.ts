@@ -23,9 +23,10 @@ export function estadoVisible(
   }
   if (recibidoAt) return { etiqueta: 'En el local', tono: 'azul', puedeEntregar: true, puedeRecibir: false };
   switch (estadoPedido) {
-    case 'completed': return { etiqueta: 'Listo en producción', tono: 'azul', puedeEntregar: true, puedeRecibir: true };
-    case 'dispatched': return { etiqueta: 'En camino', tono: 'naranja', puedeEntregar: true, puedeRecibir: true };
-    case 'delivered': return { etiqueta: 'En el local', tono: 'azul', puedeEntregar: true, puedeRecibir: true };
+    // Sin "Recibido" no se entrega: primero se marca y el cliente recibe el aviso de que puede retirar.
+    case 'completed': return { etiqueta: 'Listo en producción', tono: 'azul', puedeEntregar: false, puedeRecibir: true };
+    case 'dispatched': return { etiqueta: 'En camino', tono: 'naranja', puedeEntregar: false, puedeRecibir: true };
+    case 'delivered': return { etiqueta: 'En el local', tono: 'azul', puedeEntregar: false, puedeRecibir: true };
     default: return { etiqueta: 'En preparación', tono: 'gris', puedeEntregar: false, puedeRecibir: false };
   }
 }
@@ -51,6 +52,7 @@ export function mensajeEntrega(error: string, paso: PasoLocal = 'entregar'): str
     case 'AUN_NO_LLEGA': return 'Este pedido todavía no sale de producción.';
     case 'PEDIDO_CANCELADO': return 'Este pedido fue cancelado.';
     case 'YA_RECIBIDO': return 'Este pedido ya estaba marcado como recibido.';
+    case 'NO_RECIBIDO': return 'Primero marca "Recibido": así le avisamos al cliente que ya puede retirar.';
     case 'NO_AUTORIZADO': return 'Tu sesión venció. Cierra sesión y vuelve a entrar.';
     case 'SIN_CONEXION': return 'No hay conexión. Revisa internet e intenta de nuevo.';
     default: return paso === 'recibir' ? 'No se pudo marcar como recibido. Intenta de nuevo.' : 'No se pudo entregar. Intenta de nuevo.';

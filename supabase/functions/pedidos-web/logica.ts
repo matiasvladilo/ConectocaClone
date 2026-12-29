@@ -126,7 +126,7 @@ export function codigoEntrada(cuerpo: unknown): string | null {
 export function errorLocal(mensajeRpc: string): { status: 401 | 404 | 409 | 500; error: string } {
   const m = mensajeRpc.trim();
   if (m === 'CODIGO_NO_ENCONTRADO') return { status: 404, error: m };
-  if (['AUN_NO_LLEGA', 'PEDIDO_CANCELADO', 'YA_RECIBIDO'].includes(m) || m.startsWith('YA_ENTREGADO:')) return { status: 409, error: m };
+  if (['AUN_NO_LLEGA', 'PEDIDO_CANCELADO', 'YA_RECIBIDO', 'NO_RECIBIDO'].includes(m) || m.startsWith('YA_ENTREGADO:')) return { status: 409, error: m };
   if (m === 'NO_AUTORIZADO' || /jwt/i.test(m)) return { status: 401, error: 'NO_AUTORIZADO' };
   return { status: 500, error: 'ERROR_INTERNO' };
 }
