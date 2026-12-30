@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { NEGOCIO_PRUEBA, barrer, confirmarPago, decidir, huella, ipDe, modoValido, ventanaBarrido, type DepsConfirmar } from './pagos.ts';
+import { MINUTOS_REINTENTO_REVISAR, NEGOCIO_PRUEBA, barrer, confirmarPago, decidir, huella, ipDe, modoValido, reintentaHasta, ventanaBarrido, type DepsConfirmar } from './pagos.ts';
 
 const chk = (status: string, amount = 7200, currency = 'CLP') => ({ id: 'chk_1', status, amount, currency, checkout_reference: 'p1' });
 
@@ -38,8 +38,10 @@ test('ipDe toma el primer IP de x-forwarded-for', () => {
 });
 
 const pedido = { codigoRetiro: 'OCA-K3F4', fechaRetiro: '2026-12-31', total: 7200, localId: 'l', items: [], pedidoWebId: 'pw-1' };
-const intento = (cambios: { estado?: string; checkout_id?: string | null; total?: number; valido_hasta?: string } = {}) =>
-  ({ id: 'p1', checkout_id: 'chk_1', estado: 'pendiente', total: 7200, valido_hasta: '2999-01-01T00:00:00Z', ...cambios });
+const intento = (cambios: { estado?: string; checkout_id?: string | null; total?: number; valido_hasta?: string; revisar_desde?: string | null } = {}) =>
+  ({ id: 'p1', checkout_id: 'chk_1', estado: 'pendiente', total: 7200, valido_hasta: '2999-01-01T00:00:00Z', revisar_desde: null, ...cambios });
+/** En revisión desde hace `min` minutos. */
+const haceMin = (min: number) => new Date(Date.now() - min * 60_000).toISOString();
 function deps(cambios: Partial<DepsConfirmar> = {}) {
   const reg = { creados: 0, marcados: [] as string[], avisos: [] as string[], revisar: [] as string[], alertas: [] as string[] };
   const d: DepsConfirmar = {
@@ -114,7 +116,7 @@ test('si el aviso al admin falla, el resultado sigue siendo revisar', async () =
 });
 
 test('un intento en revisar se reintenta y puede quedar pagado', async () => {
-  const { d, reg } = deps({ leerIntento: async () => intento({ estado: 'revisar' }) });
+  const { d, reg } = deps({ leerIntento: async () => intento({ estado: 'revisar', revisar_desde: haceMin(10) }) });
   assert.deepEqual(await confirmarPago(d, 'p1'), { estado: 'pagado', pedido });
   assert.equal(reg.creados, 1);
   assert.deepEqual(reg.avisos, ['pw-1']);
@@ -122,7 +124,7 @@ test('un intento en revisar se reintenta y puede quedar pagado', async () => {
 
 test('un intento en revisar nunca invita a pagar de nuevo', async () => {
   for (const estado of ['PENDING', 'FAILED', 'EXPIRED']) {
-    const { d, reg } = deps({ leerIntento: async () => intento({ estado: 'revisar' }), obtenerCheckout: async () => chk(estado) });
+    const { d, reg } = deps({ leerIntento: async () => intento({ estado: 'revisar', revisar_desde: haceMin(10) }), obtenerCheckout: async () => chk(estado) });
     assert.deepEqual(await confirmarPago(d, 'p1'), { estado: 'revisar' });
     assert.deepEqual(reg.marcados, []);
   }
@@ -173,4 +175,24 @@ test('intento inexistente o sin checkout', async () => {
 test('si el correo falla, el pago igual queda confirmado', async () => {
   const { d } = deps({ avisarCompra: async () => { throw new Error('resend caído'); } });
   assert.equal((await confirmarPago(d, 'p1')).estado, 'pagado');
+});
+
+test('pasados 30 minutos en revisar ya no se reintenta: ni SumUp ni pedido ni aviso', async () => {
+  for (const revisar_desde of [haceMin(MINUTOS_REINTENTO_REVISAR + 1), null]) {
+    let consultas = 0;
+    const { d, reg } = deps({
+      leerIntento: async () => intento({ estado: 'revisar', revisar_desde }),
+      obtenerCheckout: async () => { consultas++; return chk('PAID'); },
+    });
+    assert.deepEqual(await confirmarPago(d, 'p1'), { estado: 'revisar' });
+    assert.equal(consultas, 0);
+    assert.equal(reg.creados, 0);
+    assert.deepEqual(reg.revisar, []);
+    assert.deepEqual(reg.alertas, []);
+  }
+});
+
+test('reintentaHasta: 30 minutos después de pasar a revisar', () => {
+  assert.equal(MINUTOS_REINTENTO_REVISAR, 30);
+  assert.equal(reintentaHasta('2026-12-30T16:00:00.000Z').toISOString(), '2026-12-30T16:30:00.000Z');
 });

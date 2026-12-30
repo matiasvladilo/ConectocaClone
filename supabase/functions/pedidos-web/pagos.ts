@@ -9,6 +9,12 @@ export const MINUTOS_INTENTO = 30;
 /** Margen tras el vencimiento antes de dar por vencido un intento que SumUp aún muestra PENDING. */
 const GRACIA_VENCIDO_MS = 5 * 60 * 1000;
 export const LIMITE_BARRIDO = 20;
+/** Un pago en 'revisar' se reintenta solo durante este tiempo; después lo resuelve una persona. */
+export const MINUTOS_REINTENTO_REVISAR = 30;
+
+export function reintentaHasta(revisarDesde: string): Date {
+  return new Date(Date.parse(revisarDesde) + MINUTOS_REINTENTO_REVISAR * 60 * 1000);
+}
 
 /** El barrido revisa intentos creados entre hace 3 días y hace 35 minutos (ya vencidos). */
 export function ventanaBarrido(ahora = new Date()): { desde: string; hasta: string } {
@@ -61,12 +67,12 @@ export type Confirmacion =
   | { estado: 'pagado'; pedido: PedidoRpcConId }
   | { estado: 'pendiente' }
   | { estado: 'fallido' }
-  /** SumUp cobró pero no hay pedido: lo resuelve una persona (se reintenta mientras tanto). */
+  /** SumUp cobró pero no hay pedido: lo resuelve una persona (se reintenta solo los primeros 30 minutos). */
   | { estado: 'revisar' }
   | { estado: 'no_encontrado' };
 
 export interface DepsConfirmar {
-  leerIntento(id: string): Promise<{ id: string; checkout_id: string | null; estado: string; total: number; valido_hasta: string } | null>;
+  leerIntento(id: string): Promise<{ id: string; checkout_id: string | null; estado: string; total: number; valido_hasta: string; revisar_desde: string | null } | null>;
   obtenerCheckout(id: string): Promise<Checkout>;
   crearPedido(pagoId: string): Promise<PedidoRpcConId>;
   marcar(pagoId: string, estado: 'fallido' | 'vencido'): Promise<void>;
@@ -97,6 +103,10 @@ async function pasarARevisar(deps: DepsConfirmar, pagoId: string, problema: stri
 export async function confirmarPago(deps: DepsConfirmar, pagoId: string, ahora = new Date()): Promise<Confirmacion> {
   const intento = await deps.leerIntento(pagoId);
   if (!intento || !intento.checkout_id) return { estado: 'no_encontrado' };
+  // Pasado el plazo (o sin fecha) ya avisamos al admin: no se reintenta más.
+  if (intento.estado === 'revisar' && (!intento.revisar_desde || ahora.getTime() > reintentaHasta(intento.revisar_desde).getTime())) {
+    return { estado: 'revisar' };
+  }
 
   if (intento.estado !== 'pagado') {
     const checkout = await deps.obtenerCheckout(intento.checkout_id);
