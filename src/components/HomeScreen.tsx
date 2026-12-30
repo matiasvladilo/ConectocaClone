@@ -3,6 +3,8 @@ import { User, Order } from '../App';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from './ui/card';
 import { Badge } from './ui/badge';
 import { Package, Plus, Menu, Bell, Clock, CheckCircle2, Truck, TrendingUp, ChevronRight, MessageSquare, BarChart3, X, Store, Printer, Users } from 'lucide-react';
+import { EtiquetaWeb } from './EtiquetaWeb';
+import { pedidoWeb } from '../utils/pedidoWeb';
 import { PaginationControls } from './PaginationControls';
 import { PaginationInfo, productsAPI, categoriesAPI, Product, Category } from '../utils/api';
 import { nombreCategoriaRaiz } from '../utils/categoryTree';
@@ -676,11 +678,14 @@ export function HomeScreen({ user, orders, onViewOrder, onNewOrder, onViewProfil
                                   </span>
                                   {(() => {
                                     const categorias = categoriasDePedido(order);
-                                    if (categorias.length === 0) return null;
+                                    // Los pedidos de la web llevan su distintivo al inicio de esta fila.
+                                    const esWeb = !!pedidoWeb(order.notes);
+                                    if (categorias.length === 0 && !esWeb) return null;
                                     const visibles = categorias.slice(0, 2);
                                     const resto = categorias.length - visibles.length;
                                     return (
                                       <span className="flex items-center mt-1.5 min-w-0" style={{ gap: 6, overflow: 'hidden', whiteSpace: 'nowrap' }}>
+                                        {esWeb && <EtiquetaWeb notas={order.notes} />}
                                         {visibles.map((c) => (
                                           <span
                                             key={c}
