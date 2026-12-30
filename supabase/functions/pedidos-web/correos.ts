@@ -114,6 +114,28 @@ ${cuerpo}
 </td></tr></table></td></tr></table></body></html>`;
 }
 
+/** Enlace de Google Maps a la dirección del local; null si el local no tiene dirección. */
+export function urlComoLlegar(local: DatosCorreo['local']): string | null {
+  const direccion = local.direccion.trim();
+  if (!direccion || /por confirmar/i.test(direccion)) return null;
+  return 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(`${direccion}, Región Metropolitana, Chile`);
+}
+const botonMapa = (d: DatosCorreo) => {
+  const url = urlComoLlegar(d.local);
+  return url ? boton('Cómo llegar →', url) : '';
+};
+const textoMapa = (d: DatosCorreo) => {
+  const url = urlComoLlegar(d.local);
+  return url ? `\nCómo llegar: ${url}` : '';
+};
+
+/** "Lun a vie 08:00 a 21:00 · Sáb y dom 09:00 a 21:00" va en una línea por tramo para que no se corte a la mitad.
+ *  Solo si cada tramo trae su hora: "Lun a dom · 08:00 a 20:00" queda en una línea. */
+const horarioHtml = (d: DatosCorreo) => {
+  const tramos = d.local.horario.split(' · ');
+  return tramos.length > 1 && tramos.every((t) => /\d{1,2}:\d{2}/.test(t)) ? tramos.map(escapar).join('<br>') : escapar(d.local.horario);
+};
+
 const negrita = (s: string) => `<b style="color:${C.texto}">${s}</b>`;
 const lineasTexto = (d: DatosCorreo) => d.items.map((i) => `${i.cantidad} × ${i.nombre}: ${pesos(i.subtotal)}`).join('\n');
 const PIE_TEXTO = 'La Oca · Recibes este correo porque hiciste un pedido en la web de La Oca. ¿Dudas sobre tu pedido? Responde este correo y te ayudamos.';
@@ -121,26 +143,26 @@ const PIE_TEXTO = 'La Oca · Recibes este correo porque hiciste un pedido en la 
 export function correoCompra(d: DatosCorreo, o: OpcionesCorreo): Correo {
   const dia = fechaLarga(d.fechaRetiro);
   const cuerpo = pasos(1) + codigo(d.codigo, 'Muéstralo en el local al retirar')
-    + seccion('RETIRO') + filas([['Local', escapar(d.local.nombre)], ['Día de retiro', dia[0].toUpperCase() + dia.slice(1)], ['Dirección', escapar(d.local.direccion)], ['Horario', escapar(d.local.horario)]])
-    + seccion('TU PEDIDO') + detalle(d);
+    + seccion('RETIRO') + filas([['Local', escapar(d.local.nombre)], ['Día de retiro', dia[0].toUpperCase() + dia.slice(1)], ['Dirección', escapar(d.local.direccion)], ['Horario', horarioHtml(d)]])
+    + botonMapa(d) + seccion('TU PEDIDO') + detalle(d);
   return {
     subject: `Tu pedido ${d.codigo} está confirmado`,
     html: marco(o, 'COMPROBANTE DE COMPRA', saludo('¡Gracias por tu pedido', d.clienteNombre),
       'Recibimos tu pago. Te avisaremos por correo cuando tu pedido esté listo para retirar.', cuerpo),
-    text: `Gracias por tu pedido.\n\nTu código de retiro: ${d.codigo}\n\nRetiro: ${d.local.nombre}, ${dia}\n${d.local.direccion}\n${d.local.horario}\n\n${lineasTexto(d)}\nTotal pagado: ${pesos(d.total)}\n\n${PIE_TEXTO}`,
+    text: `Gracias por tu pedido.\n\nTu código de retiro: ${d.codigo}\n\nRetiro: ${d.local.nombre}, ${dia}\n${d.local.direccion}\n${d.local.horario}${textoMapa(d)}\n\n${lineasTexto(d)}\nTotal pagado: ${pesos(d.total)}\n\n${PIE_TEXTO}`,
   };
 }
 
 export function correoRecibido(d: DatosCorreo, o: OpcionesCorreo): Correo {
   const lleva = d.items.map((i) => `${i.cantidad} ${escapar(i.nombre)}`).join(' · ');
   const cuerpo = pasos(2) + codigo(d.codigo, 'Dilo o muéstralo en caja')
-    + seccion('DÓNDE RETIRAR') + filas([['Local', escapar(d.local.nombre)], ['Dirección', escapar(d.local.direccion)], ['Horario', escapar(d.local.horario)]])
-    + seccion('TU PEDIDO') + filas([['Lleva', lleva]]);
+    + seccion('DÓNDE RETIRAR') + filas([['Local', escapar(d.local.nombre)], ['Dirección', escapar(d.local.direccion)], ['Horario', horarioHtml(d)]])
+    + botonMapa(d) + seccion('TU PEDIDO') + filas([['Lleva', lleva]]);
   return {
     subject: `Tu pedido ya está en ${d.local.nombre}`,
     html: marco(o, 'TU PEDIDO ESTÁ LISTO', 'Ya puedes pasar a retirarlo',
       `Tu pedido llegó a ${negrita(escapar(d.local.nombre))}. Te esperamos en el horario del local.`, cuerpo),
-    text: `Tu pedido ya está en ${d.local.nombre}. Ya puedes pasar a retirarlo.\n\nTu código de retiro: ${d.codigo}\n\n${d.local.direccion}\n${d.local.horario}\n\nLleva: ${d.items.map((i) => `${i.cantidad} ${i.nombre}`).join(' · ')}\n\n${PIE_TEXTO}`,
+    text: `Tu pedido ya está en ${d.local.nombre}. Ya puedes pasar a retirarlo.\n\nTu código de retiro: ${d.codigo}\n\n${d.local.direccion}\n${d.local.horario}${textoMapa(d)}\n\nLleva: ${d.items.map((i) => `${i.cantidad} ${i.nombre}`).join(' · ')}\n\n${PIE_TEXTO}`,
   };
 }
 

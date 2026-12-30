@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  REMITENTE, RESPONDER_A, correoCancelado, correoCompra, correoEntregado, correoRecibido, correoRevisar, enSantiago, enviarCorreo, escapar, fechaLarga, pesos, primerNombre,
+  REMITENTE, RESPONDER_A, correoCancelado, correoCompra, correoEntregado, correoRecibido, correoRevisar, enSantiago, urlComoLlegar, enviarCorreo, escapar, fechaLarga, pesos, primerNombre,
   type DatosCorreo,
 } from './correos.ts';
 
@@ -147,4 +147,35 @@ test('correoRevisar lleva los datos del pago y escapa el HTML', () => {
   assert.equal(c.subject, 'Pago web sin pedido · revisar');
   for (const dato of ['p1', 'chk_1', '$7.200', 'ana@correo.cl', '<b>stock</b>']) assert.ok(c.text.includes(dato), dato);
   assert.ok(c.html.includes('&lt;b&gt;stock&lt;/b&gt;'));
+});
+
+test('"Cómo llegar" a Google Maps en el comprobante y en el de recibido, no en los demás', () => {
+  const url = 'https://www.google.com/maps/search/?api=1&query=Av.%20Ejemplo%201234%2C%20La%20Reina%2C%20Regi%C3%B3n%20Metropolitana%2C%20Chile';
+  assert.equal(urlComoLlegar(datos.local), url);
+  for (const c of [correoCompra(datos, opciones), correoRecibido(datos, opciones)]) {
+    assert.ok(c.html.includes('Cómo llegar →'));
+    assert.ok(c.html.includes(`href="${escapar(url)}"`));
+    assert.ok(c.text.includes(`Cómo llegar: ${url}`));
+  }
+  for (const c of [correoEntregado(datos, opciones), correoCancelado(datos, opciones)]) {
+    assert.ok(!c.html.includes('Cómo llegar'));
+  }
+});
+
+test('sin dirección real no hay botón de mapa', () => {
+  for (const direccion of ['', '   ', 'Dirección por confirmar']) {
+    const local = { ...datos.local, direccion };
+    assert.equal(urlComoLlegar(local), null);
+    const c = correoCompra({ ...datos, local }, opciones);
+    assert.ok(!c.html.includes('Cómo llegar') && !c.text.includes('Cómo llegar'));
+  }
+});
+
+test('el horario va en una línea por tramo', () => {
+  const local = { ...datos.local, horario: 'Lun a vie 08:00 a 21:00 · Sáb y dom 09:00 a 21:00' };
+  for (const c of [correoCompra({ ...datos, local }, opciones), correoRecibido({ ...datos, local }, opciones)]) {
+    assert.ok(c.html.includes('Lun a vie 08:00 a 21:00<br>Sáb y dom 09:00 a 21:00'));
+  }
+  // Días y hora en tramos distintos: no se separan.
+  assert.ok(correoCompra(datos, opciones).html.includes('Lun a sáb · 08:00 a 20:00'));
 });
