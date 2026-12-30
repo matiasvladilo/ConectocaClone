@@ -179,3 +179,40 @@ test('el horario va en una línea por tramo', () => {
   // Días y hora en tramos distintos: no se separan.
   assert.ok(correoCompra(datos, opciones).html.includes('Lun a sáb · 08:00 a 20:00'));
 });
+
+const pagoEj = {
+  comercio: 'minimarket la oca limitada', fechaHora: '2026-12-30T13:18:57.273Z', tarjeta: 'Visa •••• 0091', cuotas: 1,
+  total: 7200, iva: 1150, numeroRecibo: 'S20260000002', numeroTransaccion: 'TAAA9DDZAC6', codigoAutorizacion: '000001',
+};
+const emisor = { razonSocial: 'Minimarket La Oca Limitada', rut: '76.123.456-7', direccion: 'Av. Ejemplo 1234, Ñuñoa' };
+
+test('comprobante de pago en el correo de compra, con los datos fijos de la empresa', () => {
+  const c = correoCompra({ ...datos, pago: pagoEj }, { ...opciones, emisor });
+  for (const t of ['COMPROBANTE DE PAGO', 'Minimarket La Oca Limitada', 'RUT 76.123.456-7', 'Av. Ejemplo 1234, Ñuñoa',
+    '30 de diciembre de 2026, 10:18', 'Tarjeta Visa •••• 0091', 'S20260000002', 'TAAA9DDZAC6', '000001', 'IVA incluido (19%)', '$1.150',
+    'procesado por SumUp']) {
+    assert.ok(c.html.includes(t), `falta ${t}`);
+  }
+  assert.ok(!/válido como boleta/i.test(c.html));
+  for (const t of ['COMPROBANTE DE PAGO', 'RUT 76.123.456-7', 'N° de transacción: TAAA9DDZAC6', 'IVA incluido: $1.150']) {
+    assert.ok(c.text.includes(t), `falta en texto ${t}`);
+  }
+});
+
+test('sin datos de la empresa usa el nombre de SumUp; sin pago no hay recuadro', () => {
+  const c = correoCompra({ ...datos, pago: { ...pagoEj, cuotas: 3 } }, opciones);
+  assert.ok(c.html.includes('minimarket la oca limitada'));
+  assert.ok(!c.html.includes('RUT '));
+  assert.ok(c.html.includes('· 3 cuotas'));
+  assert.ok(!correoCompra(datos, opciones).html.includes('COMPROBANTE DE PAGO'));
+});
+
+test('el comprobante de pago no sale en los otros correos y escapa lo que viene de SumUp', () => {
+  const d = { ...datos, pago: { ...pagoEj, comercio: '<b>x</b>', numeroRecibo: '<i>r</i>' } };
+  for (const c of [correoRecibido(d, opciones), correoEntregado(d, opciones), correoCancelado(d, opciones)]) {
+    assert.ok(!c.html.includes('COMPROBANTE DE PAGO'));
+  }
+  const html = correoCompra(d, opciones).html;
+  assert.ok(html.includes('&lt;b&gt;x&lt;/b&gt;') && html.includes('&lt;i&gt;r&lt;/i&gt;'));
+  assert.ok(!html.includes('<b>x</b>'));
+});

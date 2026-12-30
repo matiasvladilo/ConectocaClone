@@ -3,6 +3,8 @@
 // Diseño aprobado: LaOcaWeb/docs/mockups/correos-cliente/correos.html.
 // HTML de correo: solo tablas y estilos en línea (Gmail/Outlook ignoran CSS externo y SVG).
 
+import type { ComprobantePago } from './comprobante.ts';
+
 export const REMITENTE = 'La Oca <no-responder@laoca.info>';
 export const RESPONDER_A = 'contacto@laoca.info';
 
@@ -14,8 +16,12 @@ export interface DatosCorreo {
   items: { nombre: string; cantidad: number; subtotal: number }[];
   local: { nombre: string; direccion: string; horario: string };
   entregadoAt?: string | null; // ISO
+  /** Voucher de SumUp: solo en el correo de compra; null si SumUp no lo entregó. */
+  pago?: ComprobantePago | null;
 }
-export interface OpcionesCorreo { logoUrl: string; urlPedidos?: string | null }
+/** Datos fijos de la empresa que cobra (los del RUT de la cuenta de SumUp). */
+export interface Emisor { razonSocial?: string | null; rut?: string | null; direccion?: string | null }
+export interface OpcionesCorreo { logoUrl: string; urlPedidos?: string | null; emisor?: Emisor | null }
 export interface Correo { subject: string; html: string; text: string }
 
 const C = {
@@ -136,6 +142,61 @@ const horarioHtml = (d: DatosCorreo) => {
   return tramos.length > 1 && tramos.every((t) => /\d{1,2}:\d{2}/.test(t)) ? tramos.map(escapar).join('<br>') : escapar(d.local.horario);
 };
 
+/** "30 de diciembre de 2026, 10:18" en hora de Chile. */
+export function fechaHoraLarga(isoTs: string): string {
+  const { fecha, hora } = enSantiago(isoTs);
+  const [a, m, d] = fecha.split('-').map(Number);
+  return `${d} de ${MESES[m - 1]} de ${a}, ${hora}`;
+}
+
+/** Filas del comprobante de pago: [rótulo, valor sin escapar]. */
+function filasPago(p: ComprobantePago): [string, string][] {
+  const r: [string, string][] = [['Fecha y hora', fechaHoraLarga(p.fechaHora)]];
+  if (p.tarjeta) r.push(['Medio de pago', `Tarjeta ${p.tarjeta}${p.cuotas > 1 ? ` · ${p.cuotas} cuotas` : ''}`]);
+  if (p.numeroRecibo) r.push(['N° de recibo', p.numeroRecibo]);
+  r.push(['N° de transacción', p.numeroTransaccion]);
+  if (p.codigoAutorizacion) r.push(['Código de autorización', p.codigoAutorizacion]);
+  return r;
+}
+
+const cabeceraEmisor = (p: ComprobantePago, o: OpcionesCorreo) => {
+  const e = o.emisor ?? {};
+  return {
+    razon: e.razonSocial?.trim() || p.comercio,
+    datos: [e.rut?.trim() ? `RUT ${e.rut.trim()}` : '', e.direccion?.trim() ?? ''].filter(Boolean),
+  };
+};
+
+/** Recuadro "Comprobante de pago" con los datos del voucher de SumUp; vacío si no hay pago. */
+function comprobantePago(d: DatosCorreo, o: OpcionesCorreo): string {
+  const p = d.pago;
+  if (!p) return '';
+  const { razon, datos } = cabeceraEmisor(p, o);
+  const fila = ([a, b]: [string, string]) => `<tr><td style="padding:5px 12px 5px 0;font-size:13px;color:${C.texto2}">${a}</td><td align="right" style="padding:5px 0;font-size:13px;color:${C.texto};font-weight:600">${escapar(b)}</td></tr>`;
+  const linea = `<tr><td colspan="2" style="padding:6px 0"><div style="border-top:1px solid ${C.borde};height:1px;line-height:1px;font-size:0">&nbsp;</div></td></tr>`;
+  return seccion('COMPROBANTE DE PAGO')
+    + `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 24px;border:1px solid ${C.borde};border-radius:12px"><tr><td style="padding:16px 18px">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+${razon ? `<tr><td colspan="2" style="padding:0 0 2px;font-size:14px;font-weight:700;color:${C.navy}">${escapar(razon)}</td></tr>` : ''}
+${datos.length ? `<tr><td colspan="2" style="padding:0 0 4px;font-size:12px;color:${C.texto2}">${datos.map(escapar).join(' · ')}</td></tr>` : ''}
+${linea}
+${filasPago(p).map(fila).join('')}
+${linea}
+<tr><td style="padding:5px 0;font-size:14px;font-weight:700;color:${C.texto}">Monto pagado</td><td align="right" style="padding:5px 0;font-size:15px;font-weight:800;color:${C.navy}">${pesos(p.total)}</td></tr>
+<tr><td style="padding:2px 0 0;font-size:12px;color:${C.texto2}">IVA incluido (19%)</td><td align="right" style="padding:2px 0 0;font-size:12px;color:${C.texto2}">${pesos(p.iva)}</td></tr>
+</table>
+<p style="margin:12px 0 0;font-size:11px;line-height:1.5;color:${C.texto2}">Pago con tarjeta procesado por SumUp.</p>
+</td></tr></table>`;
+}
+
+function comprobantePagoTexto(d: DatosCorreo, o: OpcionesCorreo): string {
+  const p = d.pago;
+  if (!p) return '';
+  const { razon, datos } = cabeceraEmisor(p, o);
+  const filas = filasPago(p).map(([a, b]) => `${a}: ${b}`);
+  return `\n\nCOMPROBANTE DE PAGO\n${[razon, ...datos].filter(Boolean).join(' · ')}\n${filas.join('\n')}\nMonto pagado: ${pesos(p.total)} (IVA incluido: ${pesos(p.iva)})`;
+}
+
 const negrita = (s: string) => `<b style="color:${C.texto}">${s}</b>`;
 const lineasTexto = (d: DatosCorreo) => d.items.map((i) => `${i.cantidad} × ${i.nombre}: ${pesos(i.subtotal)}`).join('\n');
 const PIE_TEXTO = 'La Oca · Recibes este correo porque hiciste un pedido en la web de La Oca. ¿Dudas sobre tu pedido? Responde este correo y te ayudamos.';
@@ -144,12 +205,12 @@ export function correoCompra(d: DatosCorreo, o: OpcionesCorreo): Correo {
   const dia = fechaLarga(d.fechaRetiro);
   const cuerpo = pasos(1) + codigo(d.codigo, 'Muéstralo en el local al retirar')
     + seccion('RETIRO') + filas([['Local', escapar(d.local.nombre)], ['Día de retiro', dia[0].toUpperCase() + dia.slice(1)], ['Dirección', escapar(d.local.direccion)], ['Horario', horarioHtml(d)]])
-    + botonMapa(d) + seccion('TU PEDIDO') + detalle(d);
+    + botonMapa(d) + seccion('TU PEDIDO') + detalle(d) + comprobantePago(d, o);
   return {
     subject: `Tu pedido ${d.codigo} está confirmado`,
     html: marco(o, 'COMPROBANTE DE COMPRA', saludo('¡Gracias por tu pedido', d.clienteNombre),
       'Recibimos tu pago. Te avisaremos por correo cuando tu pedido esté listo para retirar.', cuerpo),
-    text: `Gracias por tu pedido.\n\nTu código de retiro: ${d.codigo}\n\nRetiro: ${d.local.nombre}, ${dia}\n${d.local.direccion}\n${d.local.horario}${textoMapa(d)}\n\n${lineasTexto(d)}\nTotal pagado: ${pesos(d.total)}\n\n${PIE_TEXTO}`,
+    text: `Gracias por tu pedido.\n\nTu código de retiro: ${d.codigo}\n\nRetiro: ${d.local.nombre}, ${dia}\n${d.local.direccion}\n${d.local.horario}${textoMapa(d)}\n\n${lineasTexto(d)}\nTotal pagado: ${pesos(d.total)}${comprobantePagoTexto(d, o)}\n\n${PIE_TEXTO}`,
   };
 }
 

@@ -64,3 +64,35 @@ test('si la reserva misma falla, no libera nada', async () => {
   assert.equal(await avisar(d, 'pw-1', 'entregado', opciones), 'fallo');
   assert.deepEqual(registro.liberados, []);
 });
+
+const pago = {
+  comercio: 'minimarket la oca limitada', fechaHora: '2026-12-30T13:18:57Z', tarjeta: 'Visa •••• 0091', cuotas: 1,
+  total: 7200, iva: 1150, numeroRecibo: 'S1', numeroTransaccion: 'TX1', codigoAutorizacion: '000001',
+};
+
+test('el comprobante de pago se pide solo para el correo de compra', async () => {
+  const pedidos: [string, number][] = [];
+  const html: string[] = [];
+  for (const tipo of ['compra', 'recibido', 'entregado', 'cancelado'] as const) {
+    const { d } = deps({
+      comprobante: async (id, total) => { pedidos.push([id, total]); return pago; },
+      enviar: async (_to, correo) => { html.push(correo.html); },
+    });
+    assert.equal(await avisar(d, 'pw-1', tipo, opciones), 'enviado');
+  }
+  assert.deepEqual(pedidos, [['pw-1', 7200]]);
+  assert.ok(html[0].includes('COMPROBANTE DE PAGO'));
+  for (const h of html.slice(1)) assert.ok(!h.includes('COMPROBANTE DE PAGO'));
+});
+
+test('si SumUp no entrega el recibo, el comprobante de compra sale igual, sin el recuadro', async () => {
+  const html: string[] = [];
+  const { d, registro } = deps({
+    comprobante: async () => { throw new Error('SumUp caído'); },
+    enviar: async (_to, correo) => { html.push(correo.html); },
+  });
+  assert.equal(await avisar(d, 'pw-1', 'compra', opciones), 'enviado');
+  assert.deepEqual(registro.liberados, []);
+  assert.equal(html.length, 1);
+  assert.ok(!html[0].includes('COMPROBANTE DE PAGO'));
+});
