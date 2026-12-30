@@ -216,3 +216,14 @@ test('el comprobante de pago no sale en los otros correos y escapa lo que viene 
   assert.ok(html.includes('&lt;b&gt;x&lt;/b&gt;') && html.includes('&lt;i&gt;r&lt;/i&gt;'));
   assert.ok(!html.includes('<b>x</b>'));
 });
+
+test('la empanada gratis de la promo sale como "Gratis" en los correos', () => {
+  const d = { ...datos, total: 16000, items: [{ nombre: 'Pino', cantidad: 5, subtotal: 16000 }, { nombre: 'Pino', cantidad: 1, subtotal: 0, gratis: true }] };
+  const compra = correoCompra(d, opciones);
+  assert.ok(compra.html.includes('PROMO 5+1') && compra.html.includes('>Gratis<'));
+  assert.ok(!compra.html.includes('$0'));
+  assert.ok(compra.text.includes('1 × Pino: gratis (promo 5+1)'));
+  const recibido = correoRecibido(d, opciones);
+  assert.ok(recibido.html.includes('5 Pino · 1 Pino (gratis)'));
+  assert.ok(recibido.text.includes('1 Pino (gratis)'));
+});

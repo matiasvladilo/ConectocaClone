@@ -71,19 +71,22 @@ export function errorDesdeRpc(mensajeRpc: string): RespuestaError {
 }
 
 export function armarCatalogo(
-  productos: { product_id: string; nombre_publico: string; marca: string; dibujo: string; precio_publico: number }[],
+  productos: { product_id: string; nombre_publico: string; marca: string; dibujo: string; precio_publico: number; entra_promo?: boolean }[],
   locales: { profile_id: string; nombre_publico: string; direccion: string; horario: string }[],
-  ajustes: { hora_corte: string; dias_maximos: number; zona_horaria: string; feriados: string[] },
+  ajustes: { hora_corte: string; dias_maximos: number; zona_horaria: string; feriados: string[]; promo_activa?: boolean },
 ) {
   return {
     empanadas: productos.map((p) => ({
       id: p.product_id, nombre: p.nombre_publico, marca: p.marca, imagen: `/empanadas/${p.dibujo}.svg`, precio: p.precio_publico,
+      entraPromo: p.entra_promo !== false,
     })),
     locales: locales.map((l) => ({
       id: l.profile_id, nombre: l.nombre_publico, direccion: l.direccion, horario: l.horario, aceptaPedidosWeb: true,
     })),
     config: {
       horaCorte: ajustes.hora_corte, diasMaximos: ajustes.dias_maximos, zonaHoraria: ajustes.zona_horaria, feriados: [...ajustes.feriados],
+      // Promo "paga 5, lleva 6": por cada 6 empanadas que entran, una gratis. null = apagada.
+      promo: ajustes.promo_activa ? { lleva: 6, paga: 5 } : null,
     },
   };
 }
@@ -93,7 +96,7 @@ export interface PedidoRpc {
   fechaRetiro: string;
   total: number;
   localId: string;
-  items: { productId: string; nombre: string; cantidad: number; precioUnitario: number; subtotal: number }[];
+  items: { productId: string; nombre: string; cantidad: number; precioUnitario: number; subtotal: number; gratis?: boolean }[];
 }
 
 /** Lo que devuelve crear_pedido_web, con los nombres que usa la web. */
@@ -103,7 +106,10 @@ export function respuestaPedido(d: PedidoRpc) {
     fechaRetiro: d.fechaRetiro,
     total: d.total,
     localId: d.localId,
-    items: d.items.map((i) => ({ empanadaId: i.productId, nombre: i.nombre, cantidad: i.cantidad, precioUnitario: i.precioUnitario, subtotal: i.subtotal })),
+    items: d.items.map((i) => ({
+      empanadaId: i.productId, nombre: i.nombre, cantidad: i.cantidad, precioUnitario: i.precioUnitario, subtotal: i.subtotal,
+      ...(i.gratis ? { gratis: true } : {}),
+    })),
   };
 }
 

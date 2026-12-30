@@ -48,10 +48,21 @@ test('armarCatalogo da la forma que usa la web', () => {
     { hora_corte: '18:00', dias_maximos: 14, zona_horaria: 'America/Santiago', feriados: ['2027-01-01'] },
   );
   assert.deepEqual(c, {
-    empanadas: [{ id: 'p1', nombre: 'Pino', marca: 'Cuadrada', imagen: '/empanadas/pino.svg', precio: 2500 }],
+    empanadas: [{ id: 'p1', nombre: 'Pino', marca: 'Cuadrada', imagen: '/empanadas/pino.svg', precio: 2500, entraPromo: true }],
     locales: [{ id: 'l1', nombre: 'La Oca PV', direccion: 'Av. 1', horario: 'Lun a dom', aceptaPedidosWeb: true }],
-    config: { horaCorte: '18:00', diasMaximos: 14, zonaHoraria: 'America/Santiago', feriados: ['2027-01-01'] },
+    config: { horaCorte: '18:00', diasMaximos: 14, zonaHoraria: 'America/Santiago', feriados: ['2027-01-01'], promo: null },
   });
+});
+
+test('armarCatalogo: promo encendida y empanadas que no entran', () => {
+  const c = armarCatalogo(
+    [{ product_id: 'p1', nombre_publico: 'Pino', marca: 'm', dibujo: 'pino', precio_publico: 3200, entra_promo: true },
+     { product_id: 'p2', nombre_publico: 'Chaparrita', marca: 'm', dibujo: 'chaparrita', precio_publico: 1750, entra_promo: false }],
+    [],
+    { hora_corte: '18:00', dias_maximos: 14, zona_horaria: 'America/Santiago', feriados: [], promo_activa: true },
+  );
+  assert.deepEqual(c.empanadas.map((e) => e.entraPromo), [true, false]);
+  assert.deepEqual(c.config.promo, { lleva: 6, paga: 5 });
 });
 
 const conLargo = (campo: keyof typeof LIMITES, largo: number) => {
@@ -92,6 +103,9 @@ test('respuestaPedido cambia productId por empanadaId y no deja pasar otros camp
     codigoRetiro: 'OCA-AB23', fechaRetiro: '2026-12-31', total: 5000, localId: 'l1',
     items: [{ empanadaId: 'p1', nombre: 'Pino', cantidad: 2, precioUnitario: 2500, subtotal: 5000 }],
   });
+  const gratis = { productId: 'p1', nombre: 'Pino', cantidad: 1, precioUnitario: 0, subtotal: 0, gratis: true };
+  assert.deepEqual(respuestaPedido({ ...data, items: [item, gratis] }).items[1],
+    { empanadaId: 'p1', nombre: 'Pino', cantidad: 1, precioUnitario: 0, subtotal: 0, gratis: true });
 });
 
 test('tokenDe lee solo cabeceras Bearer', () => {

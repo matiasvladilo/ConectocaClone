@@ -248,9 +248,14 @@ function Detalle({ pedido, procesando, onRecibir, onEntregar, onCerrar }: {
       </div>
 
       <div style={{ borderTop: `0.5px solid ${IOS.separador}`, borderBottom: `0.5px solid ${IOS.separador}`, margin: '12px 0', padding: '8px 0' }}>
-        {pedido.items.map((item) => (
-          <p key={item.productId} style={{ fontSize: 17, color: IOS.texto, padding: '2px 0' }}>
+        {pedido.items.map((item, i) => (
+          <p key={`${item.productId}-${i}`} style={{ fontSize: 17, color: IOS.texto, padding: '2px 0', display: 'flex', alignItems: 'center', gap: 8 }}>
             {item.cantidad} × {item.nombre}
+            {item.gratis && (
+              <span style={{ fontSize: 12, fontWeight: 700, color: '#fff', background: '#34C759', borderRadius: 99, padding: '1px 8px' }}>
+                Gratis · promo 5+1
+              </span>
+            )}
           </p>
         ))}
       </div>
