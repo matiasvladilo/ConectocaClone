@@ -72,7 +72,8 @@ export const pedidosWebApi = {
     const sb = db();
     const [prods, cuentas, locales, ajustes] = await Promise.all([
       sb.from('web_productos').select('product_id, nombre_publico, precio_publico, marca, dibujo, orden, activo, products(name)').eq('business_id', businessId).order('orden'),
-      sb.from('profiles').select('id, name').eq('business_id', businessId).eq('role', 'local').order('name'),
+      // profiles solo deja leer el perfil propio: las cuentas de local las entrega una función solo para el admin.
+      sb.rpc('cuentas_locales_web', { p_business: businessId }),
       sb.from('web_locales').select('profile_id, nombre_publico, direccion, horario, acepta_pedidos, orden').eq('business_id', businessId),
       sb.from('web_ajustes').select('hora_corte, dias_maximos, feriados').eq('business_id', businessId).maybeSingle(),
     ]);
