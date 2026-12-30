@@ -22,7 +22,7 @@ export interface FilaAviso {
   cliente_correo: string;
   fecha_retiro: string;
   total: number;
-  items: { productId: string; nombre: string; cantidad: number; precioUnitario: number; subtotal: number }[];
+  items: { productId: string; nombre: string; cantidad: number; precioUnitario: number; subtotal: number; gratis?: boolean }[];
   entregado_at: string | null;
   local_profile_id: string;
 }
@@ -75,7 +75,7 @@ export async function avisar(deps: DepsAviso, id: string, tipo: TipoAviso, opcio
       clienteNombre: fila.cliente_nombre,
       fechaRetiro: fila.fecha_retiro,
       total: fila.total,
-      items: fila.items.map((i) => ({ nombre: i.nombre, cantidad: i.cantidad, subtotal: i.subtotal })),
+      items: fila.items.map((i) => ({ nombre: i.nombre, cantidad: i.cantidad, subtotal: i.subtotal, ...(i.gratis ? { gratis: true } : {}) })),
       local,
       entregadoAt: fila.entregado_at,
       pago: tipo === 'compra' ? await comprobanteSeguro(deps, id, fila.total) : null,

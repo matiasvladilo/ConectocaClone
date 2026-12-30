@@ -110,9 +110,9 @@ export function PedidosWebAdmin({ onBack }: { onBack: () => void }) {
   );
 }
 
-interface Borrador { nombre: string; precio: string; activo: boolean }
+interface Borrador { nombre: string; precio: string; activo: boolean; entraPromo: boolean }
 
-const borradorDe = (p: ProductoWeb): Borrador => ({ nombre: p.nombre_publico, precio: String(p.precio_publico), activo: p.activo });
+const borradorDe = (p: ProductoWeb): Borrador => ({ nombre: p.nombre_publico, precio: String(p.precio_publico), activo: p.activo, entraPromo: p.entra_promo });
 
 function Empanadas({ iniciales }: { iniciales: ProductoWeb[] }) {
   // `filas` es lo que está en la base; `borradores`, lo editado y aún sin guardar.
@@ -129,7 +129,7 @@ function Empanadas({ iniciales }: { iniciales: ProductoWeb[] }) {
     const precio = enteroPositivo(borrador.precio);
     if (!nombre) return void toast.error('Escribe el nombre público');
     if (precio === null) return void toast.error('El precio debe ser un número entero mayor que cero');
-    const nueva = { ...p, nombre_publico: nombre, precio_publico: precio, activo: borrador.activo };
+    const nueva = { ...p, nombre_publico: nombre, precio_publico: precio, activo: borrador.activo, entra_promo: borrador.entraPromo };
     setGuardando(true);
     try {
       await pedidosWebApi.guardarProducto(nueva);
@@ -177,7 +177,7 @@ function Empanadas({ iniciales }: { iniciales: ProductoWeb[] }) {
         <div style={tarjeta}>
           {filas.map((p, i) => {
             const b = borradores[p.product_id] ?? borradorDe(p);
-            const cambio = b.nombre !== p.nombre_publico || b.precio !== String(p.precio_publico) || b.activo !== p.activo;
+            const cambio = b.nombre !== p.nombre_publico || b.precio !== String(p.precio_publico) || b.activo !== p.activo || b.entraPromo !== p.entra_promo;
             const precio = enteroPositivo(b.precio);
             return (
               <div key={p.product_id}>
@@ -196,6 +196,10 @@ function Empanadas({ iniciales }: { iniciales: ProductoWeb[] }) {
                       <Switch checked={b.activo} onCheckedChange={(activo) => editar(p, { activo })} />
                     </label>
                   </div>
+                  <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 8, marginTop: 8, fontSize: 15, color: IOS.texto }}>
+                    Entra en la promo 5+1
+                    <Switch checked={b.entraPromo} onCheckedChange={(entraPromo) => editar(p, { entraPromo })} />
+                  </label>
 
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 10 }}>
                     <button type="button" aria-label={`Subir ${p.nombre_publico}`} className="boton-ios"
@@ -283,6 +287,7 @@ function Ajustes({ businessId, iniciales }: { businessId: string; iniciales: Aju
   const [feriados, setFeriados] = React.useState(() => [...iniciales.feriados].sort());
   const [nuevoFeriado, setNuevoFeriado] = React.useState('');
   const [feriadosGuardados, setFeriadosGuardados] = React.useState(feriados);
+  const [promo, setPromo] = React.useState(iniciales.promo_activa);
   const [guardando, setGuardando] = React.useState(false);
 
   const agregar = () => {
@@ -301,7 +306,7 @@ function Ajustes({ businessId, iniciales }: { businessId: string; iniciales: Aju
     setNuevoFeriado('');
     setGuardando(true);
     try {
-      await pedidosWebApi.guardarAjustes(businessId, { hora_corte: hora, dias_maximos: diasMaximos, feriados: lista });
+      await pedidosWebApi.guardarAjustes(businessId, { hora_corte: hora, dias_maximos: diasMaximos, feriados: lista, promo_activa: promo });
       setFeriadosGuardados(lista);
       toast.success('Guardado');
     } catch (err) {
@@ -315,6 +320,13 @@ function Ajustes({ businessId, iniciales }: { businessId: string; iniciales: Aju
     <>
       <h2 style={tituloSeccion}>Ajustes</h2>
       <div style={{ ...tarjeta, padding: '4px 16px 12px' }}>
+        <label style={filaAjuste}>
+          <span>
+            Promo paga 5, lleva 6
+            <span style={{ display: 'block', fontSize: 13, color: IOS.secundario }}>Por cada 6 empanadas que entran, una gratis</span>
+          </span>
+          <Switch checked={promo} onCheckedChange={setPromo} />
+        </label>
         <label style={filaAjuste}>
           Hora de corte
           <input type="time" value={hora} onChange={(e) => setHora(e.target.value)} style={{ ...campo, width: 130 }} />

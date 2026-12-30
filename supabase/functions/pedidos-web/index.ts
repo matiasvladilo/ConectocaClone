@@ -147,11 +147,11 @@ app.use('/pedidos-web/*', cors({
 
 app.get('/pedidos-web/catalogo', async (c) => {
   const [productos, locales, ajustes] = await Promise.all([
-    supabase.from('web_productos').select('product_id, nombre_publico, marca, dibujo, precio_publico, products!inner(archived_at, paused_at)')
+    supabase.from('web_productos').select('product_id, nombre_publico, marca, dibujo, precio_publico, entra_promo, products!inner(archived_at, paused_at)')
       .eq('business_id', negocio).eq('activo', true).is('products.archived_at', null).is('products.paused_at', null).order('orden'),
     supabase.from('web_locales').select('profile_id, nombre_publico, direccion, horario')
       .eq('business_id', negocio).eq('acepta_pedidos', true).order('orden'),
-    supabase.from('web_ajustes').select('hora_corte, dias_maximos, zona_horaria, feriados').eq('business_id', negocio).maybeSingle(),
+    supabase.from('web_ajustes').select('hora_corte, dias_maximos, zona_horaria, feriados, promo_activa').eq('business_id', negocio).maybeSingle(),
   ]);
   if (productos.error || locales.error || ajustes.error || !ajustes.data) {
     console.error('catalogo', productos.error ?? locales.error ?? ajustes.error ?? 'sin web_ajustes');
@@ -241,7 +241,7 @@ app.post('/pedidos-web/pagos', limiteCuerpo, async (c) => {
   const { error: errChk } = await supabase.from('pagos_web').update({ checkout_id: checkoutId }).eq('id', pagoId);
   if (errChk) throw errChk;
 
-  return c.json({ pagoId, checkoutId, total, items: valorizado.items, fechaRetiro: valorizado.fechaRetiro }, 201);
+  return c.json({ pagoId, checkoutId, total, descuento: Number(valorizado.descuento ?? 0), items: valorizado.items, fechaRetiro: valorizado.fechaRetiro }, 201);
 });
 
 app.post('/pedidos-web/pagos/:pagoId/confirmar', responderConfirmacion);

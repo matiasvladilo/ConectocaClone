@@ -3,15 +3,16 @@ import { createClient } from './supabase/client';
 import type { EstadoWeb, PasoLocal } from './pedidosWeb';
 import { projectId } from './supabase/info';
 
-export interface ItemPedidoWeb { productId: string; nombre: string; cantidad: number; precioUnitario: number; subtotal: number }
+/** gratis: la empanada de regalo de la promo "paga 5, lleva 6" (línea aparte a $0). */
+export interface ItemPedidoWeb { productId: string; nombre: string; cantidad: number; precioUnitario: number; subtotal: number; gratis?: boolean }
 export interface PedidoWebLocal {
   codigo: string; cliente_nombre: string; cliente_telefono: string; fecha_retiro: string; total: number;
   items: ItemPedidoWeb[]; estado: EstadoWeb; estado_pedido: string | null; entregado_at: string | null; created_at: string;
   recibido_at: string | null;
 }
-export interface ProductoWeb { product_id: string; nombre_publico: string; precio_publico: number; marca: string; dibujo: string; orden: number; activo: boolean; nombre_interno: string }
+export interface ProductoWeb { product_id: string; nombre_publico: string; precio_publico: number; marca: string; dibujo: string; orden: number; activo: boolean; entra_promo: boolean; nombre_interno: string }
 export interface LocalWeb { profile_id: string; nombre_cuenta: string; nombre_publico: string; direccion: string; horario: string; acepta_pedidos: boolean; orden: number; existe: boolean }
-export interface AjustesWeb { hora_corte: string; dias_maximos: number; feriados: string[] }
+export interface AjustesWeb { hora_corte: string; dias_maximos: number; feriados: string[]; promo_activa: boolean }
 
 /** El cliente compartido no lleva el esquema de la base: sin este tipo, TypeScript ve las tablas y RPCs como `never`. */
 function db(): SupabaseClient {
@@ -71,11 +72,11 @@ export const pedidosWebApi = {
   async cargarAdmin(businessId: string): Promise<{ productos: ProductoWeb[]; locales: LocalWeb[]; ajustes: AjustesWeb }> {
     const sb = db();
     const [prods, cuentas, locales, ajustes] = await Promise.all([
-      sb.from('web_productos').select('product_id, nombre_publico, precio_publico, marca, dibujo, orden, activo, products(name)').eq('business_id', businessId).order('orden'),
+      sb.from('web_productos').select('product_id, nombre_publico, precio_publico, marca, dibujo, orden, activo, entra_promo, products(name)').eq('business_id', businessId).order('orden'),
       // profiles solo deja leer el perfil propio: las cuentas de local las entrega una función solo para el admin.
       sb.rpc('cuentas_locales_web', { p_business: businessId }),
       sb.from('web_locales').select('profile_id, nombre_publico, direccion, horario, acepta_pedidos, orden').eq('business_id', businessId),
-      sb.from('web_ajustes').select('hora_corte, dias_maximos, feriados').eq('business_id', businessId).maybeSingle(),
+      sb.from('web_ajustes').select('hora_corte, dias_maximos, feriados, promo_activa').eq('business_id', businessId).maybeSingle(),
     ]);
     if (prods.error || cuentas.error || locales.error || ajustes.error) throw new Error('No se pudo cargar la configuración de pedidos web');
     const porPerfil = new Map((locales.data ?? []).map((l: any) => [l.profile_id, l]));
@@ -88,14 +89,14 @@ export const pedidosWebApi = {
           : { profile_id: c.id, nombre_cuenta: c.name, nombre_publico: c.name.trim(), direccion: '', horario: '', acepta_pedidos: false, orden: i, existe: false };
       }),
       ajustes: ajustes.data
-        ? { hora_corte: ajustes.data.hora_corte, dias_maximos: ajustes.data.dias_maximos, feriados: ajustes.data.feriados ?? [] }
-        : { hora_corte: '18:00', dias_maximos: 14, feriados: [] },
+        ? { hora_corte: ajustes.data.hora_corte, dias_maximos: ajustes.data.dias_maximos, feriados: ajustes.data.feriados ?? [], promo_activa: ajustes.data.promo_activa === true }
+        : { hora_corte: '18:00', dias_maximos: 14, feriados: [], promo_activa: false },
     };
   },
 
-  async guardarProducto(p: Pick<ProductoWeb, 'product_id' | 'nombre_publico' | 'precio_publico' | 'activo' | 'orden'>): Promise<void> {
+  async guardarProducto(p: Pick<ProductoWeb, 'product_id' | 'nombre_publico' | 'precio_publico' | 'activo' | 'entra_promo' | 'orden'>): Promise<void> {
     const { error } = await db().from('web_productos')
-      .update({ nombre_publico: p.nombre_publico, precio_publico: p.precio_publico, activo: p.activo, orden: p.orden })
+      .update({ nombre_publico: p.nombre_publico, precio_publico: p.precio_publico, activo: p.activo, entra_promo: p.entra_promo, orden: p.orden })
       .eq('product_id', p.product_id);
     if (error) throw new Error('No se pudo guardar la empanada');
   },

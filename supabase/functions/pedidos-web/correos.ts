@@ -13,7 +13,8 @@ export interface DatosCorreo {
   clienteNombre: string;
   fechaRetiro: string; // YYYY-MM-DD
   total: number;
-  items: { nombre: string; cantidad: number; subtotal: number }[];
+  /** gratis: la empanada de regalo de la promo "paga 5, lleva 6" (va a $0). */
+  items: { nombre: string; cantidad: number; subtotal: number; gratis?: boolean }[];
   local: { nombre: string; direccion: string; horario: string };
   entregadoAt?: string | null; // ISO
   /** Voucher de SumUp: solo en el correo de compra; null si SumUp no lo entregó. */
@@ -92,7 +93,9 @@ function filas(pares: [string, string][]): string {
 
 function detalle(d: DatosCorreo): string {
   const celda = `font-size:14px;color:${C.texto};border-bottom:1px solid ${C.borde}`;
-  let r = d.items.map((i) => `<tr><td style="padding:9px 0;${celda}">${i.cantidad} × ${escapar(i.nombre)}</td><td align="right" style="padding:9px 0;${celda}">${pesos(i.subtotal)}</td></tr>`).join('');
+  let r = d.items.map((i) => i.gratis
+    ? `<tr><td style="padding:9px 0;${celda}">${i.cantidad} × ${escapar(i.nombre)} <span style="display:inline-block;margin-left:4px;padding:1px 8px;border-radius:99px;background:${C.activo};color:${C.navy};font-size:11px;font-weight:700;letter-spacing:.3px">PROMO 5+1</span></td><td align="right" style="padding:9px 0;${celda};color:${C.navy};font-weight:700">Gratis</td></tr>`
+    : `<tr><td style="padding:9px 0;${celda}">${i.cantidad} × ${escapar(i.nombre)}</td><td align="right" style="padding:9px 0;${celda}">${pesos(i.subtotal)}</td></tr>`).join('');
   r += `<tr><td style="padding:12px 0 0;font-size:15px;font-weight:700;color:${C.texto}">Total pagado</td><td align="right" style="padding:12px 0 0;font-size:18px;font-weight:800;color:${C.navy}">${pesos(d.total)}</td></tr>`;
   return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 24px;border-top:1px solid ${C.borde}">${r}</table>`;
 }
@@ -198,7 +201,7 @@ function comprobantePagoTexto(d: DatosCorreo, o: OpcionesCorreo): string {
 }
 
 const negrita = (s: string) => `<b style="color:${C.texto}">${s}</b>`;
-const lineasTexto = (d: DatosCorreo) => d.items.map((i) => `${i.cantidad} × ${i.nombre}: ${pesos(i.subtotal)}`).join('\n');
+const lineasTexto = (d: DatosCorreo) => d.items.map((i) => `${i.cantidad} × ${i.nombre}: ${i.gratis ? 'gratis (promo 5+1)' : pesos(i.subtotal)}`).join('\n');
 const PIE_TEXTO = 'La Oca · Recibes este correo porque hiciste un pedido en la web de La Oca. ¿Dudas sobre tu pedido? Responde este correo y te ayudamos.';
 
 export function correoCompra(d: DatosCorreo, o: OpcionesCorreo): Correo {
@@ -215,7 +218,7 @@ export function correoCompra(d: DatosCorreo, o: OpcionesCorreo): Correo {
 }
 
 export function correoRecibido(d: DatosCorreo, o: OpcionesCorreo): Correo {
-  const lleva = d.items.map((i) => `${i.cantidad} ${escapar(i.nombre)}`).join(' · ');
+  const lleva = d.items.map((i) => `${i.cantidad} ${escapar(i.nombre)}${i.gratis ? ' (gratis)' : ''}`).join(' · ');
   const cuerpo = pasos(2) + codigo(d.codigo, 'Dilo o muéstralo en caja')
     + seccion('DÓNDE RETIRAR') + filas([['Local', escapar(d.local.nombre)], ['Dirección', escapar(d.local.direccion)], ['Horario', horarioHtml(d)]])
     + botonMapa(d) + seccion('TU PEDIDO') + filas([['Lleva', lleva]]);
@@ -223,7 +226,7 @@ export function correoRecibido(d: DatosCorreo, o: OpcionesCorreo): Correo {
     subject: `Tu pedido ya está en ${d.local.nombre}`,
     html: marco(o, 'TU PEDIDO ESTÁ LISTO', 'Ya puedes pasar a retirarlo',
       `Tu pedido llegó a ${negrita(escapar(d.local.nombre))}. Te esperamos en el horario del local.`, cuerpo),
-    text: `Tu pedido ya está en ${d.local.nombre}. Ya puedes pasar a retirarlo.\n\nTu código de retiro: ${d.codigo}\n\n${d.local.direccion}\n${d.local.horario}${textoMapa(d)}\n\nLleva: ${d.items.map((i) => `${i.cantidad} ${i.nombre}`).join(' · ')}\n\n${PIE_TEXTO}`,
+    text: `Tu pedido ya está en ${d.local.nombre}. Ya puedes pasar a retirarlo.\n\nTu código de retiro: ${d.codigo}\n\n${d.local.direccion}\n${d.local.horario}${textoMapa(d)}\n\nLleva: ${d.items.map((i) => `${i.cantidad} ${i.nombre}${i.gratis ? ' (gratis)' : ''}`).join(' · ')}\n\n${PIE_TEXTO}`,
   };
 }
 
