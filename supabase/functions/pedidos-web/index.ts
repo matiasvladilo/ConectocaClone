@@ -22,6 +22,7 @@ import { comprobanteDesdeRecibo, transaccionDe } from './comprobante.ts';
 import {
   LIMITE_BARRIDO, LIMITE_POR_CORREO, LIMITE_POR_EQUIPO, MINUTOS_INTENTO, barrer, confirmarPago, huella, ipDe, modoValido,
   ventanaBarrido,
+  reintentaHasta,
   type DepsConfirmar, type PedidoRpcConId,
 } from './pagos.ts';
 
@@ -96,7 +97,7 @@ const depsAviso: DepsAviso = {
 
 const depsConfirmar: DepsConfirmar = {
   async leerIntento(id) {
-    const { data, error } = await supabase.from('pagos_web').select('id, checkout_id, estado, total, valido_hasta')
+    const { data, error } = await supabase.from('pagos_web').select('id, checkout_id, estado, total, valido_hasta, revisar_desde')
       .eq('id', id).eq('business_id', negocio).maybeSingle();
     if (error) throw error;
     return data;
@@ -117,9 +118,10 @@ const depsConfirmar: DepsConfirmar = {
     return data === true;
   },
   async alertarAdmin(pagoId, problema) {
-    const { data, error } = await supabase.from('pagos_web').select('checkout_id, total, correo').eq('id', pagoId).single();
+    const { data, error } = await supabase.from('pagos_web').select('checkout_id, total, correo, revisar_desde').eq('id', pagoId).single();
     if (error) throw error;
-    const correo = correoRevisar({ pagoId, checkoutId: data.checkout_id ?? '', total: data.total, correo: data.correo, problema });
+    const hasta = reintentaHasta(data.revisar_desde ?? new Date().toISOString()).toISOString();
+    const correo = correoRevisar({ pagoId, checkoutId: data.checkout_id ?? '', total: data.total, correo: data.correo, problema, reintentaHasta: hasta });
     await enviarCorreo(claveResend, RESPONDER_A, correo, fetch, `revisar:${pagoId}`);
   },
   avisarCompra: (pedidoWebId) => avisar(depsAviso, pedidoWebId, 'compra', opcionesCorreo),

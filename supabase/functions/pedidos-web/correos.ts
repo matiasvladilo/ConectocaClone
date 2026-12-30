@@ -255,11 +255,12 @@ export function correoCancelado(d: DatosCorreo, o: OpcionesCorreo): Correo {
 }
 
 /** Aviso interno: SumUp cobró y no hay pedido. */
-export function correoRevisar(d: { pagoId: string; checkoutId: string; total: number; correo: string; problema: string }): Correo {
+export function correoRevisar(d: { pagoId: string; checkoutId: string; total: number; correo: string; problema: string; reintentaHasta: string }): Correo {
   const datos: [string, string][] = [
     ['Pago', d.pagoId], ['Checkout SumUp', d.checkoutId], ['Total', pesos(d.total)], ['Cliente', d.correo], ['Problema', d.problema],
   ];
-  const intro = 'SumUp cobró un pago web y el pedido no se pudo crear. Revísalo y devuelve o crea el pedido.';
+  const hora = enSantiago(d.reintentaHasta).hora;
+  const intro = `SumUp cobró un pago web y el pedido no se pudo crear. El sistema lo reintenta solo hasta las ${hora}; si a esa hora no aparece el pedido, revísalo y devuelve el pago en SumUp o crea el pedido a mano.`;
   return {
     subject: 'Pago web sin pedido · revisar',
     html: `<!doctype html><html lang="es"><body><p>${intro}</p><ul>${datos.map(([a, b]) => `<li><b>${a}:</b> ${escapar(b)}</li>`).join('')}</ul></body></html>`,

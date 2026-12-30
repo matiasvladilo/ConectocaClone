@@ -143,9 +143,10 @@ test('enviarCorreo lanza si Resend rechaza o falta la clave', async () => {
 });
 
 test('correoRevisar lleva los datos del pago y escapa el HTML', () => {
-  const c = correoRevisar({ pagoId: 'p1', checkoutId: 'chk_1', total: 7200, correo: 'ana@correo.cl', problema: '<b>stock</b>' });
+  const c = correoRevisar({ pagoId: 'p1', checkoutId: 'chk_1', total: 7200, correo: 'ana@correo.cl', problema: '<b>stock</b>', reintentaHasta: '2026-12-30T16:30:00.000Z' });
   assert.equal(c.subject, 'Pago web sin pedido · revisar');
-  for (const dato of ['p1', 'chk_1', '$7.200', 'ana@correo.cl', '<b>stock</b>']) assert.ok(c.text.includes(dato), dato);
+  for (const dato of ['p1', 'chk_1', '$7.200', 'ana@correo.cl', '<b>stock</b>', 'hasta las 13:30']) assert.ok(c.text.includes(dato), dato);
+  assert.ok(c.html.includes('hasta las 13:30'));
   assert.ok(c.html.includes('&lt;b&gt;stock&lt;/b&gt;'));
 });
 
