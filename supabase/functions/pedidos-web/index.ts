@@ -18,6 +18,7 @@ import {
 import { avisar, type DepsAviso, type FilaAviso, type TipoAviso } from './avisos.ts';
 import { RESPONDER_A, correoRevisar, enviarCorreo, type OpcionesCorreo } from './correos.ts';
 import { crearClienteSumUp } from './sumup.ts';
+import { comprobanteDesdeRecibo, transaccionDe } from './comprobante.ts';
 import {
   LIMITE_BARRIDO, LIMITE_POR_CORREO, LIMITE_POR_EQUIPO, MINUTOS_INTENTO, barrer, confirmarPago, huella, ipDe, modoValido,
   ventanaBarrido,
@@ -53,6 +54,12 @@ const supabase = createClient(URL_SUPABASE, requerida('SUPABASE_SERVICE_ROLE_KEY
 const opcionesCorreo: OpcionesCorreo = {
   logoUrl: `${URL_SUPABASE}/storage/v1/object/public/make-6d979413-products/marca/la-oca-correo.png`,
   urlPedidos: Deno.env.get('PEDIDOS_WEB_URL')?.trim() || null,
+  // Empresa que cobra (la del RUT de la cuenta de SumUp), en el comprobante de pago del correo de compra.
+  emisor: {
+    razonSocial: Deno.env.get('PEDIDOS_WEB_RAZON_SOCIAL')?.trim() || null,
+    rut: Deno.env.get('PEDIDOS_WEB_RUT')?.trim() || null,
+    direccion: Deno.env.get('PEDIDOS_WEB_DIRECCION')?.trim() || null,
+  },
 };
 const claveResend = Deno.env.get('RESEND_API_KEY')?.trim() ?? '';
 const COLUMNAS_AVISO = 'id, codigo, cliente_nombre, cliente_correo, fecha_retiro, total, items, entregado_at, local_profile_id';
@@ -76,6 +83,15 @@ const depsAviso: DepsAviso = {
     return data ? { nombre: data.nombre_publico, direccion: data.direccion, horario: data.horario } : null;
   },
   enviar: (to, correo, idempotencia) => enviarCorreo(claveResend, to, correo, fetch, idempotencia),
+  async comprobante(pedidoWebId, total) {
+    const { data, error } = await supabase.from('pagos_web').select('checkout_id')
+      .eq('pedido_web_id', pedidoWebId).eq('estado', 'pagado').maybeSingle();
+    if (error) throw error;
+    if (!data?.checkout_id) return null;
+    const transaccion = transaccionDe(await sumup.obtenerCheckout(data.checkout_id));
+    if (!transaccion) return null;
+    return comprobanteDesdeRecibo(await sumup.obtenerRecibo(transaccion, codigoComercio), total);
+  },
 };
 
 const depsConfirmar: DepsConfirmar = {

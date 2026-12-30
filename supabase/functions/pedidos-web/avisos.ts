@@ -2,6 +2,7 @@
 // (correo_X_at = now() solo si estaba vacío), después lo envía; si el envío
 // falla, libera la reserva. Sin Deno ni Supabase aquí: el index le pasa las
 // operaciones (deps), así se prueba con node --test.
+import type { ComprobantePago } from './comprobante.ts';
 import { correoCancelado, correoCompra, correoEntregado, correoRecibido, type Correo, type DatosCorreo, type OpcionesCorreo } from './correos.ts';
 
 export type TipoAviso = 'compra' | 'recibido' | 'entregado' | 'cancelado';
@@ -33,6 +34,8 @@ export interface DepsAviso {
   liberar(id: string, columna: string): Promise<void>;
   local(profileId: string): Promise<{ nombre: string; direccion: string; horario: string } | null>;
   enviar(to: string, correo: Correo, idempotencia: string): Promise<void>;
+  /** Voucher de SumUp del pago del pedido (solo para el correo de compra). Opcional: sin él, el correo sale igual. */
+  comprobante?(pedidoWebId: string, total: number): Promise<ComprobantePago | null>;
 }
 
 const PLANTILLA: Record<TipoAviso, (d: DatosCorreo, o: OpcionesCorreo) => Correo> = {
@@ -41,6 +44,17 @@ const PLANTILLA: Record<TipoAviso, (d: DatosCorreo, o: OpcionesCorreo) => Correo
   entregado: correoEntregado,
   cancelado: correoCancelado,
 };
+
+/** Si SumUp no entrega el recibo, el comprobante de compra sale igual, sin ese recuadro. */
+async function comprobanteSeguro(deps: DepsAviso, id: string, total: number): Promise<ComprobantePago | null> {
+  if (!deps.comprobante) return null;
+  try {
+    return await deps.comprobante(id, total);
+  } catch (err) {
+    console.error('avisar: comprobante de pago', id, err);
+    return null;
+  }
+}
 
 export async function avisar(deps: DepsAviso, id: string, tipo: TipoAviso, opciones: OpcionesCorreo): Promise<ResultadoAviso> {
   const columna = COLUMNA_CORREO[tipo];
@@ -64,6 +78,7 @@ export async function avisar(deps: DepsAviso, id: string, tipo: TipoAviso, opcio
       items: fila.items.map((i) => ({ nombre: i.nombre, cantidad: i.cantidad, subtotal: i.subtotal })),
       local,
       entregadoAt: fila.entregado_at,
+      pago: tipo === 'compra' ? await comprobanteSeguro(deps, id, fila.total) : null,
     };
     await deps.enviar(fila.cliente_correo, PLANTILLA[tipo](datos, opciones), `${id}:${tipo}`);
     return 'enviado';
