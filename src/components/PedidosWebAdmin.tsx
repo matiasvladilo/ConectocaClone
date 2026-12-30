@@ -97,6 +97,10 @@ export function PedidosWebAdmin({ onBack }: { onBack: () => void }) {
                 ))}
               </div>
             )}
+            <p style={notaSeccion}>
+              Aquí salen todas las cuentas de local. Para que un local aparezca en la web, activa "Acepta pedidos web" y
+              guarda; para sacarlo, apágalo. Un local nuevo aparece solo al crear su cuenta.
+            </p>
 
             <Ajustes businessId={config.businessId} iniciales={config.ajustes} />
           </>
@@ -360,6 +364,7 @@ const tituloSeccion: React.CSSProperties = {
   fontSize: 13, color: IOS.secundario, textTransform: 'uppercase', padding: '0 16px 6px', marginTop: 24,
 };
 
+const notaSeccion: React.CSSProperties = { fontSize: 13, color: IOS.secundario, padding: '6px 16px 0', lineHeight: 1.4 };
 const vacio: React.CSSProperties = { textAlign: 'center', padding: 24, fontSize: 15, color: IOS.secundario };
 
 const separador: React.CSSProperties = { height: 0.5, background: IOS.separador, marginLeft: 16 };
